@@ -75,13 +75,17 @@ class SpotifyApi @Inject constructor(
         return when {
             finalCode in 200..299 -> json.parseToJsonElement(finalBody)
             finalCode == 401 -> throw SpotifyAuthException("La sesión de Spotify expiró. Vuelve a conectar.")
-            finalCode == 403 -> throw SpotifyForbiddenException(
-                "Spotify rechazó el acceso. Revisa que tu cuenta esté en User Management del Dashboard.",
-            )
+            finalCode == 403 -> throw SpotifyForbiddenException(forbiddenMessage(spotifyError(finalBody)))
             finalCode == 429 -> throw IOException("Spotify está limitando las consultas. Prueba en un minuto.")
             else -> throw IOException("Spotify respondió HTTP $finalCode")
         }
     }
+
+    /** Texto de error que manda Spotify: {"error":{"status":403,"message":"..."}} */
+    private fun spotifyError(body: String): String? = runCatching {
+        val e = (json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)?.get("error")
+        ((e as? kotlinx.serialization.json.JsonObject)?.get("message") as? kotlinx.serialization.json.JsonPrimitive)?.content
+    }.getOrNull() ?: body.take(200).ifBlank { null }
 
     private suspend fun execute(url: String, token: String): Pair<Int, String> = withContext(io) {
         http.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").build()).execute()
@@ -121,4 +125,16 @@ class SpotifyApi @Inject constructor(
         const val BASE = "https://api.spotify.com/v1"
         const val MAX_PAGES = 100 // 5000 canciones por playlist
     }
+}
+
+/** Traduce los 403 conocidos del modo desarrollo de Spotify. */
+internal fun forbiddenMessage(raw: String?): String {
+    val m = raw.orEmpty().lowercase()
+    val hint = when {
+        "premium" in m -> "La cuenta dueña de la app en el Dashboard necesita Spotify Premium."
+        "not be registered" in m || "registered" in m || "user" in m && "dashboard" in m ->
+            "Tu cuenta no está en User Management del Dashboard (usa el correo exacto de tu cuenta de Spotify)."
+        else -> "Revisa User Management y que la cuenta dueña de la app tenga Premium."
+    }
+    return "Spotify rechazó el acceso. $hint" + (raw?.let { " (Spotify: $it)" } ?: "")
 }

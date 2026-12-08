@@ -74,6 +74,7 @@ class SpotifyRepository @Inject constructor(
 
     /** "Canciones que te gustan" primero, luego tus playlists. */
     suspend fun playlists(): List<SpotifyPlaylist> {
+        if (tokens.current()?.userId == null) tokens.saveUser(api.me())
         val liked = runCatching { api.likedCount() }.getOrNull()
         return listOf(SpotifyPlaylist.liked(liked)) + api.myPlaylists()
     }

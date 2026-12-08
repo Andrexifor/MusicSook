@@ -195,6 +195,13 @@ class MediaPlaybackController @Inject constructor(
         if (index in 0 until c.mediaItemCount && index != c.currentMediaItemIndex) c.removeMediaItem(index)
     }
 
+    override fun removeTrack(trackId: String) = withController { c ->
+        for (i in c.mediaItemCount - 1 downTo 0) {
+            if (c.getMediaItemAt(i).mediaId == trackId) c.removeMediaItem(i)
+        }
+        if (c.mediaItemCount == 0) c.stop()
+    }
+
     override fun pause() {
         if (controller != null) withController { it.pause() }
     }

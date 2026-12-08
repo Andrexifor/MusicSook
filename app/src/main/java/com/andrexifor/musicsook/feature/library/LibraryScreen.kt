@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
@@ -246,7 +249,7 @@ fun LibraryScreen(
                                                     add(TrackAction("Agregar a playlist") { addingTrackIds = listOf(track.id) })
                                                     track.artists.firstOrNull()?.let { add(TrackAction("Ver artista") { onOpenGroup(GroupKind.ARTIST, track.artistLine) }) }
                                                     track.album?.let { add(TrackAction("Ver álbum") { onOpenGroup(GroupKind.ALBUM, it) }) }
-                                                    if (track.origin != Origin.LOCAL) {
+                                                    if (track.isAppManaged) {
                                                         add(TrackAction(if (track.isOnlineOnly) "Quitar de la biblioteca" else "Eliminar descarga") { viewModel.deleteDownload(track) })
                                                     }
                                                 },
@@ -332,6 +335,8 @@ private fun SearchRow(
     onRefresh: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    if (showInfo) LibraryInfoDialog(onDismiss = { showInfo = false })
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -348,6 +353,9 @@ private fun SearchRow(
             singleLine = true,
             shape = MaterialTheme.shapes.extraLarge,
         )
+        IconButton(onClick = { showInfo = true }) {
+            Icon(Icons.Outlined.Info, "Formatos y eliminar canciones", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Más opciones") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -364,6 +372,30 @@ private fun SearchRow(
             }
         }
     }
+}
+
+/** Explica los formatos (extensiones) de las canciones y qué hace "Eliminar". */
+@Composable
+private fun LibraryInfoDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tu biblioteca") },
+        text = {
+            Text(
+                "Formatos de las canciones\n" +
+                    "• MP3: canciones del catálogo libre y muchas de tu teléfono.\n" +
+                    "• M4A (AAC): la mayoría de descargas de YouTube y Spotify. Suena igual que un MP3 y pesa menos.\n" +
+                    "• WEBM (Opus): algunas descargas de YouTube cuando no hay M4A.\n" +
+                    "• También suenan FLAC, OGG y WAV que tengas en el teléfono.\n" +
+                    "Las descargas antiguas pueden terminar en .mp3 aunque por dentro sean M4A; suenan igual.\n\n" +
+                    "Eliminar\n" +
+                    "• \"Eliminar descarga\" borra el archivo del teléfono y libera espacio. Si estaba sonando, sale de la cola.\n" +
+                    "• \"Quitar de la biblioteca\" (canciones solo con internet) solo quita el acceso: no había archivo.\n" +
+                    "• La música propia de tu teléfono no se borra desde la app.",
+            )
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Entendido") } },
+    )
 }
 
 @Composable

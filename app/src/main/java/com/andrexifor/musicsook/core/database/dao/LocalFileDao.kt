@@ -36,6 +36,9 @@ interface LocalFileDao {
     @Query("UPDATE local_file SET downloadState = :state, sizeBytes = :size, bitrateKbps = :kbps WHERE trackId = :trackId")
     suspend fun complete(trackId: String, size: Long, kbps: Int?, state: DownloadState = DownloadState.COMPLETED)
 
+    @Query("UPDATE local_file SET path = :path WHERE trackId = :trackId")
+    suspend fun setPath(trackId: String, path: String)
+
     @Query("UPDATE local_file SET lastPlayedAt = :timestamp WHERE trackId = :trackId")
     suspend fun touch(trackId: String, timestamp: Long)
 }

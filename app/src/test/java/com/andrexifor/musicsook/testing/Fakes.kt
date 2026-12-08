@@ -20,6 +20,7 @@ class FakePlaybackController : PlaybackController {
     override fun addToQueue(tracks: List<Track>) { queued += tracks }
     override fun skipToQueueItem(index: Int) {}
     override fun removeFromQueue(index: Int) {}
+    override fun removeTrack(trackId: String) {}
     override fun togglePlayPause() { toggles++ }
     override fun pause() {}
     override fun next() {}

@@ -23,7 +23,13 @@ import org.schabi.newpipe.extractor.downloader.Response as NpResponse
  * URL directa de un stream de audio y el User-Agent que exige YouTube para bajarla
  * (null = el User-Agent por defecto de la app).
  */
-data class ResolvedStream(val url: String, val userAgent: String? = null, val videoId: String? = null)
+data class ResolvedStream(
+    val url: String,
+    val userAgent: String? = null,
+    val videoId: String? = null,
+    /** Extensión real del archivo: "m4a" (AAC) o "webm" (Opus). */
+    val extension: String = YouTubeStreamResolver.extensionFromUrl(url),
+)
 
 /**
  * Obtiene la URL real del audio de un video de YouTube con NewPipeExtractor, que se encarga de
@@ -56,7 +62,8 @@ class YouTubeStreamResolver @Inject constructor(private val http: OkHttpClient) 
         }
         val best = pickBest(info.audioStreams)
             ?: throw IOException("El video no tiene un stream de audio descargable")
-        return ResolvedStream(best.content, userAgentFor(best.content), videoId)
+        val ext = best.format?.suffix?.takeIf { it.isNotBlank() } ?: extensionFromUrl(best.content)
+        return ResolvedStream(best.content, userAgentFor(best.content), videoId, ext)
     }
 
     companion object {
@@ -76,6 +83,13 @@ class YouTubeStreamResolver @Inject constructor(private val http: OkHttpClient) 
             YoutubeParsingHelper.isVisionOsStreamingUrl(url) -> YoutubeParsingHelper.getVisionOsUserAgent(LOCALIZATION)
             YoutubeParsingHelper.isWebStreamingUrl(url) -> BROWSER_USER_AGENT
             else -> null
+        }
+
+        /** Las URLs de googlevideo llevan el tipo en el parámetro mime ("audio/webm", "audio/mp4"). */
+        fun extensionFromUrl(url: String): String {
+            val mime = Regex("[?&]mime=([^&]+)").find(url)?.groupValues?.get(1)
+                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty()
+            return if (mime.contains("webm", ignoreCase = true)) "webm" else "m4a"
         }
 
         const val BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"

@@ -56,6 +56,18 @@ interface TrackDao {
     @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     suspend fun upsertMatch(match: com.andrexifor.musicsook.core.database.entity.TrackMatchEntity)
 
+    /**
+     * Canción ya descargada (o bajándose) que use este video de YouTube: bajada desde YouTube
+     * (originId = videoId) o desde Spotify (su coincidencia apunta a ese video).
+     */
+    @Query(
+        "SELECT t.id FROM track t INNER JOIN local_file lf ON lf.trackId = t.id " +
+            "LEFT JOIN track_match m ON m.trackId = t.id " +
+            "WHERE lf.downloadState IN ('COMPLETED', 'QUEUED', 'RUNNING') " +
+            "AND ((t.origin = 'YOUTUBE' AND t.originId = :videoId) OR m.youtubeVideoId = :videoId) LIMIT 1",
+    )
+    suspend fun findDownloadedByVideoId(videoId: String): String?
+
     @Query("DELETE FROM track WHERE id = :id")
     suspend fun delete(id: String)
 }

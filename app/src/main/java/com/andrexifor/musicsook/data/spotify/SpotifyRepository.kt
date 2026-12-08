@@ -2,6 +2,7 @@ package com.andrexifor.musicsook.data.spotify
 
 import com.andrexifor.musicsook.core.di.IoDispatcher
 import com.andrexifor.musicsook.data.youtube.ResolvedStream
+import com.andrexifor.musicsook.data.youtube.YouTubeMatcher
 import com.andrexifor.musicsook.data.youtube.YouTubeRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -184,8 +185,9 @@ class SpotifyRepository @Inject constructor(
             runCatching { return@withContext youtube.fetchAudioStream(track.id) }
         }
         val searchQuery = "${track.artist} - ${track.title}"
-        val ytMatches = youtube.search(searchQuery, maxResults = 5)
-        val bestMatch = ytMatches.firstOrNull()
+        val ytMatches = youtube.search(searchQuery, maxResults = 8)
+        // No basta con el primer resultado: se compara duración, título, artista y versión (en vivo, remix…).
+        val bestMatch = YouTubeMatcher.pickBest(track.title, track.artist, track.durationMs, ytMatches)
             ?: throw IOException("No se encontró audio disponible para \"${track.title}\"")
 
         youtube.fetchAudioStream(bestMatch.id)

@@ -34,12 +34,13 @@ class DownloadWorker @AssistedInject constructor(
         var url = inputData.getString(KEY_URL) ?: return@withContext Result.failure()
         var userAgent = inputData.getString(KEY_USER_AGENT)
         val youtubeId = inputData.getString(KEY_YOUTUBE_ID)
+        var extension = inputData.getString(KEY_EXTENSION) ?: "mp3"
         val localFiles = db.localFileDao()
         localFiles.setState(trackId, DownloadState.RUNNING)
 
         val dir = File(applicationContext.filesDir, "music").apply { mkdirs() }
-        val part = File(dir, "$trackId.mp3.part")
-        val target = File(dir, "$trackId.mp3")
+        var part = File(dir, "$trackId.$extension.part")
+        var target = File(dir, "$trackId.$extension")
         try {
             // Las URLs de YouTube caducan (~6 h) y pueden dar 403: en cada reintento se pide una nueva.
             if (youtubeId != null && runAttemptCount > 0) {
@@ -47,6 +48,12 @@ class DownloadWorker @AssistedInject constructor(
                 url = fresh.url
                 userAgent = fresh.userAgent
                 part.delete() // la URL nueva puede ser de otro formato: no se mezcla con lo ya bajado
+                if (fresh.extension != extension) {
+                    extension = fresh.extension
+                    part = File(dir, "$trackId.$extension.part")
+                    target = File(dir, "$trackId.$extension")
+                    localFiles.setPath(trackId, Uri.fromFile(target).toString())
+                }
             }
             download(url, part, userAgent, alwaysRange = youtubeId != null)
             if (target.exists()) target.delete()
@@ -121,6 +128,7 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_ARTWORK = "artwork"
         const val KEY_USER_AGENT = "userAgent"
         const val KEY_YOUTUBE_ID = "youtubeId"
+        const val KEY_EXTENSION = "extension"
         private const val MAX_ATTEMPTS = 3
     }
 }

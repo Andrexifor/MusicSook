@@ -15,7 +15,11 @@ data class Track(
     val localUnavailable: Boolean = false,
     /** Video de YouTube emparejado (null si no hay match). */
     val youtubeVideoId: String? = null,
+    /** Descargada por la app desde Spotify (se guarda con origen LOCAL, pero es una descarga). */
+    val isSpotifyDownload: Boolean = false,
 ) {
+    /** Canción que bajó o guardó la app (no un archivo propio del teléfono): se puede eliminar. */
+    val isAppManaged: Boolean get() = origin != Origin.LOCAL || isSpotifyDownload
     val isOffline: Boolean get() = localUri != null
     val isOnlineOnly: Boolean get() = localUri == null && youtubeVideoId != null
     val artistLine: String get() = artists.joinToString()

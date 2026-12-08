@@ -50,6 +50,8 @@ interface PlaybackController {
     fun addToQueue(tracks: List<Track>)
     fun skipToQueueItem(index: Int)
     fun removeFromQueue(index: Int)
+    /** Quita de la cola todas las apariciones de una canción (también la que suena: pasa a la siguiente). */
+    fun removeTrack(trackId: String)
     fun togglePlayPause()
     fun pause()
     fun next()

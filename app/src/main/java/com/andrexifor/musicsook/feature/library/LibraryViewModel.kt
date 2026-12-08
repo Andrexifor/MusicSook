@@ -161,6 +161,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun deleteDownload(track: Track) {
+        // Primero sale de la cola: si no, el reproductor sigue tocando el archivo que ya tenía abierto.
+        playback.removeTrack(track.id)
         viewModelScope.launch {
             downloads.delete(track.id)
             _message.value = UiMessage(

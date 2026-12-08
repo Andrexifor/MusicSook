@@ -73,15 +73,18 @@ class DownloadRepository @Inject constructor(
                 id to info.progress.getFloat(KEY_PROGRESS, 0f)
             }
             .toMap()
-        tracks.mapNotNull { t ->
-            val file = t.localFile ?: return@mapNotNull null
+        tracks.flatMap { t ->
+            val file = t.localFile ?: return@flatMap emptyList()
             val originId = t.track.originId
             val key = when {
                 t.track.origin == Origin.YOUTUBE -> originId ?: t.track.id
                 originId != null && originId.startsWith("SPOTIFY:") -> originId.removePrefix("SPOTIFY:")
                 else -> "${t.track.origin.name}:${originId}"
             }
-            key to DownloadStatus(t.track.id, file.downloadState, progressById[t.track.id])
+            val status = DownloadStatus(t.track.id, file.downloadState, progressById[t.track.id])
+            // Una canción bajada desde Spotify también marca como descargado el video de YouTube que se usó.
+            val matchedVideo = t.match?.youtubeVideoId?.takeIf { it != key }
+            listOfNotNull(key to status, matchedVideo?.let { it to status })
         }.toMap()
     }
 
@@ -95,6 +98,10 @@ class DownloadRepository @Inject constructor(
             DownloadState.QUEUED, DownloadState.RUNNING -> return@withContext EnqueueResult.InProgress
             else -> Unit
         }
+        // ¿Ya está ese mismo audio, bajado desde YouTube o desde otra canción de Spotify?
+        if (stream.videoId != null && trackDao.findDownloadedByVideoId(stream.videoId).let { it != null && it != existingId }) {
+            return@withContext EnqueueResult.AlreadyDownloaded
+        }
 
         val limit = prefs.storageLimitGb * 1_000_000_000L
         val estimated = track.durationMs?.let { it * 128 / 8 } ?: 4_000_000L
@@ -103,7 +110,7 @@ class DownloadRepository @Inject constructor(
         }
 
         val trackId = existingId ?: UUID.randomUUID().toString()
-        val file = File(musicDir, "$trackId.mp3")
+        val file = File(musicDir, "$trackId.${stream.extension}")
         db.withTransaction {
             if (existingId == null) {
                 trackDao.insert(
@@ -119,6 +126,15 @@ class DownloadRepository @Inject constructor(
                     ),
                 )
             }
+            // Se recuerda qué video se usó: sirve para detectar duplicados con YouTube.
+            stream.videoId?.let { videoId ->
+                trackDao.upsertMatch(
+                    TrackMatchEntity(
+                        trackId = trackId, youtubeVideoId = videoId, score = 1.0,
+                        status = MatchStatus.AUTO, matchedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
             localFileDao.upsert(
                 LocalFileEntity(trackId = trackId, path = Uri.fromFile(file).toString(), sizeBytes = 0, downloadState = DownloadState.QUEUED),
             )
@@ -131,6 +147,7 @@ class DownloadRepository @Inject constructor(
                     DownloadWorker.KEY_URL to stream.url,
                     DownloadWorker.KEY_USER_AGENT to stream.userAgent,
                     DownloadWorker.KEY_YOUTUBE_ID to stream.videoId,
+                    DownloadWorker.KEY_EXTENSION to stream.extension,
                     DownloadWorker.KEY_ARTWORK to track.artworkUrl,
                 ),
             )
@@ -157,6 +174,10 @@ class DownloadRepository @Inject constructor(
             DownloadState.QUEUED, DownloadState.RUNNING -> return@withContext EnqueueResult.InProgress
             else -> Unit
         }
+        // ¿Ya se bajó este video al descargar una canción de Spotify?
+        if (trackDao.findDownloadedByVideoId(video.id).let { it != null && it != existingId }) {
+            return@withContext EnqueueResult.AlreadyDownloaded
+        }
 
         val limit = prefs.storageLimitGb * 1_000_000_000L
         val estimated = video.durationMs?.let { it * 128 / 8 } ?: 4_000_000L
@@ -165,7 +186,7 @@ class DownloadRepository @Inject constructor(
         }
 
         val trackId = existingId ?: UUID.randomUUID().toString()
-        val file = File(musicDir, "$trackId.mp3")
+        val file = File(musicDir, "$trackId.${stream.extension}")
         db.withTransaction {
             if (existingId == null) {
                 trackDao.insert(
@@ -201,6 +222,7 @@ class DownloadRepository @Inject constructor(
                     DownloadWorker.KEY_URL to stream.url,
                     DownloadWorker.KEY_USER_AGENT to stream.userAgent,
                     DownloadWorker.KEY_YOUTUBE_ID to video.id,
+                    DownloadWorker.KEY_EXTENSION to stream.extension,
                     DownloadWorker.KEY_ARTWORK to video.thumbnailUrl,
                 ),
             )
@@ -234,7 +256,7 @@ class DownloadRepository @Inject constructor(
         }
 
         val trackId = existingId ?: UUID.randomUUID().toString()
-        val file = File(musicDir, "$trackId.mp3")
+        val file = File(musicDir, "$trackId.${catalogExtension(track.downloadUrl)}")
         db.withTransaction {
             if (existingId == null) {
                 trackDao.insert(
@@ -260,6 +282,7 @@ class DownloadRepository @Inject constructor(
                 workDataOf(
                     DownloadWorker.KEY_TRACK_ID to trackId,
                     DownloadWorker.KEY_URL to track.downloadUrl,
+                    DownloadWorker.KEY_EXTENSION to catalogExtension(track.downloadUrl),
                     DownloadWorker.KEY_ARTWORK to track.artworkUrl,
                 ),
             )
@@ -280,8 +303,8 @@ class DownloadRepository @Inject constructor(
     /** Cancela (si está en curso) y borra la descarga y su canción de la biblioteca. */
     suspend fun delete(trackId: String) = withContext(io) {
         workManager.cancelUniqueWork(workName(trackId))
-        File(musicDir, "$trackId.mp3").delete()
-        File(musicDir, "$trackId.mp3.part").delete()
+        // Cualquier extensión (.mp3, .m4a, .webm) y su .part a medio bajar.
+        musicDir.listFiles { f -> f.name.startsWith("$trackId.") }?.forEach { it.delete() }
         trackDao.getById(trackId)?.track?.artworkUrl?.let { url ->
             runCatching { File(java.net.URI(url)).takeIf { it.path.startsWith(context.filesDir.path) }?.delete() }
         }
@@ -293,6 +316,13 @@ class DownloadRepository @Inject constructor(
         const val TRACK_TAG = "track:"
         const val KEY_PROGRESS = "progress"
         fun workName(trackId: String) = "download-$trackId"
+
+        private val AUDIO_EXTENSIONS = setOf("mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "wav")
+
+        /** Extensión del archivo del catálogo libre según su URL ("…/cancion.ogg" -> "ogg"); mp3 si no se sabe. */
+        fun catalogExtension(url: String): String =
+            url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+                .takeIf { it in AUDIO_EXTENSIONS } ?: "mp3"
 
         /** Si la fuente no da el tamaño, se estima a 128 kbps (o 4 MB si tampoco hay duración). */
         fun estimateBytes(track: CatalogTrack): Long =

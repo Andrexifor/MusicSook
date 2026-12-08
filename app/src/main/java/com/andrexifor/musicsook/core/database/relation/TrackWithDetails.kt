@@ -27,4 +27,5 @@ fun TrackWithDetails.asDomain(): Track = Track(
     localUri = localFile?.takeIf { it.downloadState == DownloadState.COMPLETED }?.path,
     localUnavailable = localFile?.downloadState == DownloadState.FAILED,
     youtubeVideoId = match?.youtubeVideoId,
+    isSpotifyDownload = track.originId?.startsWith("SPOTIFY:") == true,
 )

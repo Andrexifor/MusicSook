@@ -23,13 +23,13 @@ interface LocalFileDao {
     /** Espacio ocupado por las descargas de la app (no cuenta la música propia del teléfono). */
     @Query(
         "SELECT COALESCE(SUM(lf.sizeBytes), 0) FROM local_file lf INNER JOIN track t ON t.id = lf.trackId " +
-            "WHERE t.origin != 'LOCAL' AND lf.downloadState = 'COMPLETED'",
+            "WHERE (t.origin != 'LOCAL' OR t.originId LIKE 'SPOTIFY:%') AND lf.downloadState = 'COMPLETED'",
     )
     fun observeDownloadedBytes(): kotlinx.coroutines.flow.Flow<Long>
 
     @Query(
         "SELECT COALESCE(SUM(lf.sizeBytes), 0) FROM local_file lf INNER JOIN track t ON t.id = lf.trackId " +
-            "WHERE t.origin != 'LOCAL' AND lf.downloadState = 'COMPLETED'",
+            "WHERE (t.origin != 'LOCAL' OR t.originId LIKE 'SPOTIFY:%') AND lf.downloadState = 'COMPLETED'",
     )
     suspend fun downloadedBytes(): Long
 

@@ -98,6 +98,7 @@ class DefaultLibraryRepository @Inject constructor(
     /** Aplica el resultado del escaneo. Devuelve (id, uri) de las canciones nuevas. */
     private suspend fun apply(songs: List<SongCandidate>): List<Pair<String, String>> = db.withTransaction {
         val existing = trackDao.getByOrigin(Origin.LOCAL)
+            .filterNot { it.track.originId?.startsWith("SPOTIFY:") == true }
         val byOriginId = existing.associateBy { it.track.originId }
         val songUris = songs.map { it.audio.uri }.toSet()
         // Pistas cuyo archivo ya no está en ese URI: se reutilizan si el archivo solo se movió.

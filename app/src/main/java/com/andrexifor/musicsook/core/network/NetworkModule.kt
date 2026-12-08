@@ -18,7 +18,12 @@ object NetworkModule {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("User-Agent", "MusicSook-Android").build())
+            val req = chain.request()
+            if (req.header("User-Agent") != null) {
+                chain.proceed(req)
+            } else {
+                chain.proceed(req.newBuilder().header("User-Agent", "MusicSook-Android").build())
+            }
         }
         .build()
 

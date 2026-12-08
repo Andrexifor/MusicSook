@@ -37,7 +37,8 @@ class YouTubeQuotaException : IOException("Se acabaron las búsquedas de YouTube
 
 /**
  * Búsqueda con YouTube Data API v3 y videos guardados como canciones "solo con internet".
- * El audio nunca se descarga ni se extrae (ADR-001): se reproduce en el reproductor oficial embebido.
+ * Para descargar, el audio se extrae con NewPipeExtractor ([YouTubeStreamResolver]) y, si falla,
+ * con los métodos de respaldo (Innertube directo, Piped, Cobalt, Invidious).
  */
 @Singleton
 class YouTubeRepository @Inject constructor(
@@ -46,6 +47,7 @@ class YouTubeRepository @Inject constructor(
     private val json: Json,
     private val db: MusicSookDatabase,
     private val trackDao: TrackDao,
+    private val streamResolver: YouTubeStreamResolver,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
     private val apiKey: String = BuildConfig.YOUTUBE_API_KEY
@@ -128,7 +130,10 @@ class YouTubeRepository @Inject constructor(
                 "context": {
                     "client": {
                         "clientName": "ANDROID",
-                        "clientVersion": "19.02.39"
+                        "clientVersion": "20.10.38",
+                        "androidSdkVersion": 34,
+                        "hl": "es",
+                        "gl": "ES"
                     }
                 },
                 "videoId": "$videoId"
@@ -136,6 +141,7 @@ class YouTubeRepository @Inject constructor(
             val request = Request.Builder()
                 .url("https://www.youtube.com/youtubei/v1/player")
                 .header("Content-Type", "application/json")
+                .header("User-Agent", ANDROID_USER_AGENT)
                 .post(reqBody.toRequestBody("application/json".toMediaType()))
                 .build()
             http.newCall(request).execute().use { r ->
@@ -216,17 +222,29 @@ class YouTubeRepository @Inject constructor(
         trackDao.findId(Origin.YOUTUBE, videoId)?.let { trackDao.delete(it) }
     }
 
-    suspend fun fetchAudioStreamUrl(videoId: String): String = withContext(io) {
+    /** URL del audio + User-Agent con el que hay que bajarla. NewPipeExtractor primero; luego los respaldos. */
+    suspend fun fetchAudioStream(videoId: String): ResolvedStream = withContext(io) {
+        val newPipe = runCatching { streamResolver.resolve(videoId) }
+        newPipe.getOrNull()?.takeIf { isStreamDownloadable(it.url, it.userAgent) }?.let { return@withContext it }
+        try {
+            ResolvedStream(fetchAudioStreamUrlFallback(videoId), videoId = videoId)
+        } catch (e: IOException) {
+            val reason = newPipe.exceptionOrNull()?.message ?: throw e
+            throw IOException("No se pudo obtener el audio de YouTube ($reason)", e)
+        }
+    }
+
+    private suspend fun fetchAudioStreamUrlFallback(videoId: String): String = withContext(io) {
         val clients = listOf(
-            Pair("ANDROID_MUSIC", "6.42.52"),
-            Pair("ANDROID", "19.02.39"),
-            Pair("WEB", "2.20240101.00.00"),
+            InnertubeClient("ANDROID_VR", "1.60.19", 32, ANDROID_VR_USER_AGENT),
+            InnertubeClient("ANDROID", "20.10.38", 34, ANDROID_USER_AGENT),
+            InnertubeClient("ANDROID", "20.10.38", 34, ANDROID_USER_AGENT),
+            InnertubeClient("IOS", "20.10.4", null, IOS_USER_AGENT),
         )
-        for ((clientName, clientVersion) in clients) {
-            val streamUrl = runCatching {
-                fetchInnertubePlayerAudio(videoId, clientName, clientVersion)
-            }.getOrNull()
-            if (!streamUrl.isNullOrBlank()) return@withContext streamUrl
+        for (client in clients) {
+            val urls = runCatching { fetchInnertubePlayerStreams(videoId, client) }.getOrDefault(emptyList())
+            val working = urls.firstOrNull { isStreamDownloadable(it) }
+            if (!working.isNullOrBlank()) return@withContext working
         }
 
         val pipedEndpoints = listOf(
@@ -238,7 +256,7 @@ class YouTubeRepository @Inject constructor(
             runCatching {
                 val res = getRaw(endpoint)
                 val jsonElem = runCatching { json.parseToJsonElement(res) }.getOrNull()
-                jsonElem?.let { YouTubeParsers.parsePipedAudioUrl(it) }?.takeIf { it.isNotBlank() }
+                jsonElem?.let { YouTubeParsers.parsePipedAudioUrl(it) }?.takeIf { it.isNotBlank() && isStreamDownloadable(it) }
             }.getOrNull()?.let { return@withContext it }
         }
 
@@ -254,7 +272,7 @@ class YouTubeRepository @Inject constructor(
                 if (r.isSuccessful) {
                     val res = r.body.string()
                     val jsonElem = runCatching { json.parseToJsonElement(res) }.getOrNull()
-                    jsonElem?.let { YouTubeParsers.parseCobaltAudioUrl(it) }?.takeIf { it.isNotBlank() }
+                    jsonElem?.let { YouTubeParsers.parseCobaltAudioUrl(it) }?.takeIf { it.isNotBlank() && isStreamDownloadable(it) }
                 } else null
             }
         }.getOrNull()?.let { return@withContext it }
@@ -267,20 +285,27 @@ class YouTubeRepository @Inject constructor(
             runCatching {
                 val res = getRaw(endpoint)
                 val jsonElem = runCatching { json.parseToJsonElement(res) }.getOrNull()
-                jsonElem?.let { YouTubeParsers.parseInvidiousAudioUrl(it) }?.takeIf { it.isNotBlank() }
+                jsonElem?.let { YouTubeParsers.parseInvidiousAudioUrl(it) }?.takeIf { it.isNotBlank() && isStreamDownloadable(it) }
             }.getOrNull()?.let { return@withContext it }
         }
 
         throw IOException("No se pudo obtener el audio de YouTube. Inténtalo de nuevo más tarde.")
     }
 
-    private fun fetchInnertubePlayerAudio(videoId: String, clientName: String, clientVersion: String): String? {
+    private data class InnertubeClient(
+        val name: String,
+        val version: String,
+        val androidSdkVersion: Int?,
+        val userAgent: String,
+    )
+
+    private fun fetchInnertubePlayerStreams(videoId: String, client: InnertubeClient): List<String> {
+        val sdkLine = client.androidSdkVersion?.let { ""","androidSdkVersion": $it""" } ?: ""
         val reqBody = """{
             "context": {
                 "client": {
-                    "clientName": "$clientName",
-                    "clientVersion": "$clientVersion",
-                    "androidSdkVersion": 34,
+                    "clientName": "${client.name}",
+                    "clientVersion": "${client.version}"$sdkLine,
                     "hl": "es",
                     "gl": "ES"
                 }
@@ -290,15 +315,34 @@ class YouTubeRepository @Inject constructor(
         val request = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/player")
             .header("Content-Type", "application/json")
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .header("User-Agent", client.userAgent)
             .post(reqBody.toRequestBody("application/json".toMediaType()))
             .build()
         return http.newCall(request).execute().use { r ->
-            if (!r.isSuccessful) return null
+            if (!r.isSuccessful) return emptyList()
             val jsonElem = json.parseToJsonElement(r.body.string())
-            YouTubeParsers.parseInnertubePlayerAudioUrl(jsonElem)
+            YouTubeParsers.parseInnertubePlayerStreamUrls(jsonElem)
         }
     }
+
+    /** Verifica con 1 byte en 512 KB que la URL no devuelva 403 al descargar (YouTube bloquea adaptive sin PO token). */
+    private fun isStreamDownloadable(url: String, userAgent: String? = null): Boolean = runCatching {
+        val probe512k = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=524288-524288")
+            .apply { userAgent?.let { header("User-Agent", it) } }
+            .build()
+        http.newCall(probe512k).execute().use { r ->
+            if (r.isSuccessful) return@runCatching true
+            if (r.code != 416) return@runCatching false
+        }
+        val probeStart = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=0-0")
+            .apply { userAgent?.let { header("User-Agent", it) } }
+            .build()
+        http.newCall(probeStart).execute().use { r -> r.isSuccessful }
+    }.getOrDefault(false)
 
     private fun getRaw(url: String): String = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
         if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
@@ -327,6 +371,10 @@ class YouTubeRepository @Inject constructor(
     }
 
     private companion object {
+        const val ANDROID_USER_AGENT = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+        const val ANDROID_VR_USER_AGENT = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        const val IOS_USER_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
+
         @Suppress("DEPRECATION")
         fun signingSha1(context: Context): String? = runCatching {
             val pm = context.packageManager

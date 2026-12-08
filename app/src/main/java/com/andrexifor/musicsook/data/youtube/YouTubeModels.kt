@@ -165,17 +165,32 @@ object YouTubeParsers {
         }
     }
 
-    fun parseInnertubePlayerAudioUrl(e: JsonElement): String? {
-        val obj = e as? JsonObject ?: return null
-        val streamingData = obj["streamingData"] as? JsonObject ?: return null
-        val formats = (streamingData.arr("adaptiveFormats") + streamingData.arr("formats")).mapNotNull { it as? JsonObject }
-        val audioFormats = formats.filter {
+    fun parseInnertubePlayerAudioUrl(e: JsonElement): String? =
+        parseInnertubePlayerStreamUrls(e).firstOrNull()
+
+    fun parseInnertubePlayerStreamUrls(e: JsonElement): List<String> {
+        val obj = e as? JsonObject ?: return emptyList()
+        val streamingData = obj["streamingData"] as? JsonObject ?: return emptyList()
+        val adaptive = streamingData.arr("adaptiveFormats").mapNotNull { it as? JsonObject }
+        val progressive = streamingData.arr("formats").mapNotNull { it as? JsonObject }
+
+        val adaptiveAudio = adaptive.filter {
             val mime = it.s("mimeType").orEmpty()
-            mime.startsWith("audio/", ignoreCase = true) || mime.contains("audio", ignoreCase = true)
+            (mime.startsWith("audio/", ignoreCase = true) || mime.contains("audio", ignoreCase = true)) &&
+                !it.s("url").isNullOrBlank()
         }
-        val withUrl = audioFormats.filter { !it.s("url").isNullOrBlank() }
-        val mp4 = withUrl.firstOrNull { it.s("mimeType")?.contains("audio/mp4", true) == true }
-        return (mp4 ?: withUrl.firstOrNull())?.s("url")
+        val mp4Audio = adaptiveAudio.filter { it.s("mimeType")?.contains("audio/mp4", true) == true }
+        val otherAudio = adaptiveAudio.filter { it.s("mimeType")?.contains("audio/mp4", true) != true }
+
+        val progressiveWithAudio = progressive.filter {
+            val mime = it.s("mimeType").orEmpty()
+            !it.s("url").isNullOrBlank() &&
+                (mime.contains("mp4", true) || mime.contains("mp4a", true) || mime.contains("audio", true))
+        }
+
+        return (mp4Audio + otherAudio + progressiveWithAudio)
+            .mapNotNull { it.s("url") }
+            .distinct()
     }
 
     fun extractYouTubeVideoId(input: String): String? {

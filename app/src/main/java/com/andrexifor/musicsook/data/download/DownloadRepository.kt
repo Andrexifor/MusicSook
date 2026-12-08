@@ -22,6 +22,7 @@ import com.andrexifor.musicsook.core.model.MatchStatus
 import com.andrexifor.musicsook.core.model.Origin
 import com.andrexifor.musicsook.data.catalog.CatalogTrack
 import com.andrexifor.musicsook.data.spotify.SpotifyTrack
+import com.andrexifor.musicsook.data.youtube.ResolvedStream
 import com.andrexifor.musicsook.data.youtube.YouTubeVideo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -66,7 +67,11 @@ class DownloadRepository @Inject constructor(
     ) { tracks, infos ->
         val progressById = infos
             .filter { it.state == WorkInfo.State.RUNNING }
-            .associate { info -> info.tags.first { it.startsWith(TRACK_TAG) }.removePrefix(TRACK_TAG) to info.progress.getFloat(KEY_PROGRESS, 0f) }
+            .mapNotNull { info ->
+                val id = info.tags.firstOrNull { it.startsWith(TRACK_TAG) }?.removePrefix(TRACK_TAG) ?: return@mapNotNull null
+                id to info.progress.getFloat(KEY_PROGRESS, 0f)
+            }
+            .toMap()
         tracks.mapNotNull { t ->
             val file = t.localFile ?: return@mapNotNull null
             val originId = t.track.originId
@@ -79,7 +84,7 @@ class DownloadRepository @Inject constructor(
         }.toMap()
     }
 
-    suspend fun enqueueSpotify(track: SpotifyTrack, audioUrl: String): EnqueueResult = withContext(io) {
+    suspend fun enqueueSpotify(track: SpotifyTrack, stream: ResolvedStream): EnqueueResult = withContext(io) {
         val prefs = preferences.preferences.first()
         val spotifyOriginId = "SPOTIFY:${track.id}"
         val existingId = trackDao.findId(Origin.LOCAL, spotifyOriginId)
@@ -118,7 +123,9 @@ class DownloadRepository @Inject constructor(
             .setInputData(
                 workDataOf(
                     DownloadWorker.KEY_TRACK_ID to trackId,
-                    DownloadWorker.KEY_URL to audioUrl,
+                    DownloadWorker.KEY_URL to stream.url,
+                    DownloadWorker.KEY_USER_AGENT to stream.userAgent,
+                    DownloadWorker.KEY_YOUTUBE_ID to stream.videoId,
                     DownloadWorker.KEY_ARTWORK to track.artworkUrl,
                 ),
             )
@@ -136,7 +143,7 @@ class DownloadRepository @Inject constructor(
         EnqueueResult.Started
     }
 
-    suspend fun enqueueYouTube(video: YouTubeVideo, audioUrl: String): EnqueueResult = withContext(io) {
+    suspend fun enqueueYouTube(video: YouTubeVideo, stream: ResolvedStream): EnqueueResult = withContext(io) {
         val prefs = preferences.preferences.first()
         val existingId = trackDao.findId(Origin.YOUTUBE, video.id)
         val existingFile = existingId?.let { localFileDao.get(it) }
@@ -182,7 +189,9 @@ class DownloadRepository @Inject constructor(
             .setInputData(
                 workDataOf(
                     DownloadWorker.KEY_TRACK_ID to trackId,
-                    DownloadWorker.KEY_URL to audioUrl,
+                    DownloadWorker.KEY_URL to stream.url,
+                    DownloadWorker.KEY_USER_AGENT to stream.userAgent,
+                    DownloadWorker.KEY_YOUTUBE_ID to video.id,
                     DownloadWorker.KEY_ARTWORK to video.thumbnailUrl,
                 ),
             )

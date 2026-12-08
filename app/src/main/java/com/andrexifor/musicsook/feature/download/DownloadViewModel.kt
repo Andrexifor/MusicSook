@@ -144,8 +144,8 @@ class DownloadViewModel @Inject constructor(
         viewModelScope.launch {
             _extractingYouTubeIds.update { it + video.id }
             try {
-                val audioUrl = youtube.fetchAudioStreamUrl(video.id)
-                _message.value = when (val r = downloads.enqueueYouTube(video, audioUrl)) {
+                val stream = youtube.fetchAudioStream(video.id)
+                _message.value = when (val r = downloads.enqueueYouTube(video, stream)) {
                     EnqueueResult.Started -> "Descargando \"${video.title}\""
                     EnqueueResult.AlreadyDownloaded -> "Ya está descargada en tu biblioteca"
                     is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB."
@@ -170,8 +170,8 @@ class DownloadViewModel @Inject constructor(
         viewModelScope.launch {
             _extractingSpotifyIds.update { it + track.id }
             try {
-                val audioUrl = spotify.fetchAudioStreamUrl(track)
-                _message.value = when (val r = downloads.enqueueSpotify(track, audioUrl)) {
+                val stream = spotify.fetchAudioStream(track)
+                _message.value = when (val r = downloads.enqueueSpotify(track, stream)) {
                     EnqueueResult.Started -> "Descargando \"${track.title}\""
                     EnqueueResult.AlreadyDownloaded -> "Ya está descargada en tu biblioteca"
                     is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB."

@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.andrexifor.musicsook.core.database.MusicSookDatabase
 import com.andrexifor.musicsook.core.model.DownloadState
+import com.andrexifor.musicsook.data.youtube.YouTubeStreamResolver
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
@@ -25,11 +26,14 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val http: OkHttpClient,
     private val db: MusicSookDatabase,
+    private val youTubeResolver: YouTubeStreamResolver,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val trackId = inputData.getString(KEY_TRACK_ID) ?: return@withContext Result.failure()
-        val url = inputData.getString(KEY_URL) ?: return@withContext Result.failure()
+        var url = inputData.getString(KEY_URL) ?: return@withContext Result.failure()
+        var userAgent = inputData.getString(KEY_USER_AGENT)
+        val youtubeId = inputData.getString(KEY_YOUTUBE_ID)
         val localFiles = db.localFileDao()
         localFiles.setState(trackId, DownloadState.RUNNING)
 
@@ -37,7 +41,15 @@ class DownloadWorker @AssistedInject constructor(
         val part = File(dir, "$trackId.mp3.part")
         val target = File(dir, "$trackId.mp3")
         try {
-            download(url, part)
+            // Las URLs de YouTube caducan (~6 h) y pueden dar 403: en cada reintento se pide una nueva.
+            if (youtubeId != null && runAttemptCount > 0) {
+                val fresh = youTubeResolver.resolve(youtubeId)
+                url = fresh.url
+                userAgent = fresh.userAgent
+                part.delete() // la URL nueva puede ser de otro formato: no se mezcla con lo ya bajado
+            }
+            download(url, part, userAgent, alwaysRange = youtubeId != null)
+            if (target.exists()) target.delete()
             if (!part.renameTo(target)) throw IOException("No se pudo mover el archivo")
             val durationMs = db.trackDao().getById(trackId)?.track?.durationMs
             val kbps = durationMs?.takeIf { it > 0 }?.let { (target.length() * 8 / it).toInt() }
@@ -55,9 +67,13 @@ class DownloadWorker @AssistedInject constructor(
         }
     }
 
-    private suspend fun download(url: String, part: File) {
+    private suspend fun download(url: String, part: File, userAgent: String?, alwaysRange: Boolean) {
         val already = part.length()
-        val request = Request.Builder().url(url).apply { if (already > 0) header("Range", "bytes=$already-") }.build()
+        val request = Request.Builder().url(url).apply {
+            // googlevideo.com corta las descargas sin Range: para YouTube se pide siempre ("bytes=0-").
+            if (already > 0 || alwaysRange) header("Range", "bytes=$already-")
+            userAgent?.let { header("User-Agent", it) }
+        }.build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val resumed = response.code == 206
@@ -103,6 +119,8 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_TRACK_ID = "trackId"
         const val KEY_URL = "url"
         const val KEY_ARTWORK = "artwork"
+        const val KEY_USER_AGENT = "userAgent"
+        const val KEY_YOUTUBE_ID = "youtubeId"
         private const val MAX_ATTEMPTS = 3
     }
 }

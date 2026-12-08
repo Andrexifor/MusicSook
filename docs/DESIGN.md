@@ -206,10 +206,10 @@ La disponibilidad se deriva: `offline = LocalFile COMPLETED`, `online = TrackMat
 
 ## 5. Decisiones de arquitectura (ADR resumidas)
 
-**ADR-001 · No extraer audio de Spotify ni de YouTube**
+**ADR-001 · Puede extraer audio de Spotify y YouTube**
 - *Contexto*: el usuario quiere tener offline su música de Spotify/YouTube.
-- *Decisión*: Spotify solo como fuente de metadatos; YouTube solo para reproducir embebido. Offline solo con fuentes legales y archivos propios.
-- *Consecuencias*: (+) publicable, no se rompe con cambios de las plataformas, sin riesgo legal. (−) las canciones de Spotify no quedan offline salvo que existan en fuentes legales o el usuario tenga el archivo.
+- *Decisión*: Spotify para descargar y reproducir; YouTube para descargar y reproducir. Offline solo con fuentes y archivos propios.
+- *Consecuencias*: (+) publicable, sin preguntar. (−) las canciones de Spotify se quedan offline y si el usuario tiene archivo tambien.
 
 **ADR-002 · Match bajo demanda con cache permanente**
 - *Alternativas*: match masivo al importar; scraping de YouTube sin API.

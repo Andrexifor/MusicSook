@@ -68,4 +68,26 @@ class YouTubeParsersTest {
         assertTrue(html.contains("loadPlaylist(['abc123def45','tom000000aa'],1)"))
         assertFalse(html.contains("alert"))
     }
+
+    @Test fun innertubeStreamUrlsOrderAdaptiveAudioBeforeProgressive() {
+        val payload = json.parseToJsonElement("""
+            {
+              "streamingData": {
+                "formats": [
+                  {"itag": 18, "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "url": "https://prog/18"}
+                ],
+                "adaptiveFormats": [
+                  {"itag": 137, "mimeType": "video/mp4; codecs=\"avc1.640028\"", "url": "https://video/137"},
+                  {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://audio/251"},
+                  {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://audio/140"}
+                ]
+              }
+            }
+        """)
+        assertEquals(
+            listOf("https://audio/140", "https://audio/251", "https://prog/18"),
+            YouTubeParsers.parseInnertubePlayerStreamUrls(payload),
+        )
+        assertEquals("https://audio/140", YouTubeParsers.parseInnertubePlayerAudioUrl(payload))
+    }
 }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Versión de un solo color para los íconos temáticos de Android 13+. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M40,38h3v26h-3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M59,32h3v24h-3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M40,38L62,32L62,39L40,45z" />
+    <group android:pivotX="36" android:pivotY="64" android:rotation="-20">
+        <path android:fillColor="#FFFFFF" android:pathData="M29,64a7,5.5 0,1 0,14 0a7,5.5 0,1 0,-14 0z" />
+    </group>
+    <group android:pivotX="55" android:pivotY="56" android:rotation="-20">
+        <path android:fillColor="#FFFFFF" android:pathData="M48,56a7,5.5 0,1 0,14 0a7,5.5 0,1 0,-14 0z" />
+    </group>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:pathData="M58,70a11,11 0,1 0,22 0a11,11 0,1 0,-22 0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M67.5,63h3v8h-3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M63.5,70L74.5,70L69,76z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M63.5,77h11v2h-11z" />
+</vector>

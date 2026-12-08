@@ -28,6 +28,7 @@ import com.andrexifor.musicsook.feature.player.PlayerViewModel
 import com.andrexifor.musicsook.feature.playlists.AddSongsScreen
 import com.andrexifor.musicsook.feature.playlists.PlaylistDetailScreen
 import com.andrexifor.musicsook.feature.playlists.PlaylistsScreen
+import com.andrexifor.musicsook.feature.settings.SettingsScreen
 import com.andrexifor.musicsook.feature.spotify.SpotifyScreen
 
 @Composable
@@ -97,6 +98,7 @@ fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
             }
             composable<DownloadRoute> { DownloadScreen() }
             composable<SpotifyRoute> { SpotifyScreen() }
+            composable<SettingsRoute> { SettingsScreen() }
             composable<PlayerRoute> { PlayerScreen(onClose = navController::popBackStack) }
         }
     }

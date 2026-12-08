@@ -5,12 +5,12 @@ import org.junit.Test
 
 class TopLevelDestinationTest {
     @Test
-    fun hasFourTabsWithDistinctRoutes() {
+    fun tabsHaveDistinctRoutes() {
         val entries = TopLevelDestination.entries
-        assertEquals(4, entries.size)
-        assertEquals(4, entries.map { it.routeClass }.toSet().size)
+        assertEquals(5, entries.size)
+        assertEquals(5, entries.map { it.routeClass }.toSet().size)
         entries.forEach { assertEquals(it.routeClass, it.route::class) }
         // Solo se muestran las pestañas implementadas.
-        assertEquals(listOf(TopLevelDestination.LIBRARY, TopLevelDestination.PLAYLISTS), entries.filter { it.visible })
+        assertEquals(listOf(TopLevelDestination.LIBRARY, TopLevelDestination.PLAYLISTS, TopLevelDestination.SETTINGS), entries.filter { it.visible })
     }
 }

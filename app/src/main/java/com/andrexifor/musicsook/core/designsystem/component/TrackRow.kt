@@ -1,22 +1,26 @@
 package com.andrexifor.musicsook.core.designsystem.component
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,12 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.andrexifor.musicsook.core.model.Origin
 import com.andrexifor.musicsook.core.model.Track
 
 data class TrackAction(val label: String, val onClick: () -> Unit)
@@ -64,42 +70,80 @@ fun Artwork(url: String?, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Fila de canción.
+ * @param selectionMode si es true, tocar selecciona en vez de reproducir.
+ * @param dragHandle asa para reordenar (en playlists).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: Track,
     isCurrent: Boolean,
     onClick: () -> Unit,
     actions: List<TrackAction>,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    dragHandle: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val enabled = track.isOffline
+    val dimmed = track.localUnavailable
     ListItem(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .alpha(if (enabled || track.isOnlineOnly) 1f else 0.45f),
-        leadingContent = { Artwork(track.artworkUrl, 48.dp) },
-        supportingContent = {
-            Text(
+        modifier = modifier
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .alpha(if (dimmed) 0.45f else 1f),
+        colors = if (selected) {
+            ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            ListItemDefaults.colors()
+        },
+        leadingContent = {
+            Box(contentAlignment = Alignment.Center) {
+                Artwork(track.artworkUrl, 48.dp)
                 when {
-                    track.localUnavailable -> "No disponible: el archivo se movió o se borró"
-                    track.artistLine.isBlank() -> "Artista desconocido"
-                    else -> track.artistLine
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                    selected -> Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.CheckCircle, "Seleccionada", tint = MaterialTheme.colorScheme.onPrimary) }
+                    isCurrent -> Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.GraphicEq, "Sonando", tint = Color.White) }
+                }
+            }
+        },
+        supportingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusBadge(track)
+                Text(
+                    when {
+                        track.localUnavailable -> "No disponible: el archivo se movió o se borró"
+                        track.artistLine.isBlank() -> "Artista desconocido"
+                        else -> track.artistLine
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         trailingContent = {
-            Box {
-                TrackStatusAndMenu(track, onMenu = { menuOpen = true }, hasActions = actions.isNotEmpty())
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    actions.forEach { action ->
-                        DropdownMenuItem(
-                            text = { Text(action.label) },
-                            onClick = { menuOpen = false; action.onClick() },
-                        )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!selectionMode && actions.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "Opciones de ${track.title}") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            actions.forEach { action ->
+                                DropdownMenuItem(
+                                    text = { Text(action.label) },
+                                    onClick = { menuOpen = false; action.onClick() },
+                                )
+                            }
+                        }
                     }
                 }
+                dragHandle?.invoke()
             }
         },
     ) {
@@ -113,17 +157,16 @@ fun TrackRow(
     }
 }
 
+/** Ícono pequeño solo cuando aporta información (ADR-003): descargada, solo online o no disponible. */
 @Composable
-private fun TrackStatusAndMenu(track: Track, onMenu: () -> Unit, hasActions: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        // ADR-003: indicar si la canción es offline u online.
-        when {
-            track.isOffline -> Icon(Icons.Filled.OfflinePin, "Disponible sin internet", tint = MaterialTheme.colorScheme.primary)
-            track.isOnlineOnly -> Icon(Icons.Filled.SmartDisplay, "Solo online (YouTube)")
-            track.localUnavailable -> Icon(Icons.Filled.ErrorOutline, "No disponible", tint = MaterialTheme.colorScheme.error)
-        }
-        if (hasActions) {
-            IconButton(onClick = onMenu) { Icon(Icons.Filled.MoreVert, "Opciones") }
-        }
+private fun StatusBadge(track: Track) {
+    val (icon, desc, tint) = when {
+        track.localUnavailable -> Triple(Icons.Filled.ErrorOutline, "No disponible", MaterialTheme.colorScheme.error)
+        track.isOnlineOnly -> Triple(Icons.Filled.SmartDisplay, "Solo con internet", MaterialTheme.colorScheme.onSurfaceVariant)
+        track.isOffline && track.origin != Origin.LOCAL -> Triple(Icons.Filled.DownloadDone, "Descargada", MaterialTheme.colorScheme.primary)
+        else -> return
     }
+    Icon(icon, desc, tint = tint, modifier = Modifier.size(16.dp))
+    androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
 }
+

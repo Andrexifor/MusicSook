@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +23,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import com.andrexifor.musicsook.core.designsystem.component.Artwork
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -76,6 +91,7 @@ import com.andrexifor.musicsook.core.model.Origin
 @Composable
 fun LibraryScreen(
     onOpenPlaylist: (String) -> Unit,
+    onOpenGroup: (GroupKind, String) -> Unit,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val hasPermission by viewModel.hasPermission.collectAsStateWithLifecycle()
@@ -87,9 +103,15 @@ fun LibraryScreen(
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
     val includeMessaging by viewModel.includeMessaging.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val selecting = selection.isNotEmpty()
+    BackHandler(enabled = selecting) { viewModel.clearSelection() }
 
     val snackbar = remember { SnackbarHostState() }
-    var addingTrackId by remember { mutableStateOf<String?>(null) }
+    var addingTrackIds by remember { mutableStateOf<List<String>?>(null) }
     var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
     val activity = LocalActivity.current
     val context = LocalContext.current
@@ -154,40 +176,81 @@ fun LibraryScreen(
                 )
 
                 else -> Column(Modifier.fillMaxSize()) {
-                    SearchRow(
-                        query = query,
-                        onQueryChange = viewModel::onQueryChange,
-                        includeMessaging = includeMessaging,
-                        onToggleMessaging = { viewModel.setIncludeMessaging(!includeMessaging) },
-                        onRefresh = viewModel::refresh,
-                    )
+                    if (selecting) {
+                        SelectionBar(
+                            count = selection.size,
+                            onClose = viewModel::clearSelection,
+                            onSelectAll = viewModel::selectAll,
+                            onAddToPlaylist = { addingTrackIds = selection.toList() },
+                            onPlay = { requestNotifications(); viewModel.playSelection() },
+                        )
+                    } else {
+                        SearchRow(
+                            query = query,
+                            onQueryChange = viewModel::onQueryChange,
+                            includeMessaging = includeMessaging,
+                            onToggleMessaging = { viewModel.setIncludeMessaging(!includeMessaging) },
+                            onRefresh = viewModel::refresh,
+                        )
+                    }
+                    PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+                        listOf("Canciones", "Artistas", "Álbumes").forEachIndexed { i, label ->
+                            Tab(selected = tab == i, onClick = { tab = i; viewModel.clearSelection() }, text = { Text(label) })
+                        }
+                    }
                     if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.size(4.dp))
-                    PlayHeader(
-                        count = tracks.size,
-                        onPlay = { requestNotifications(); viewModel.playAll() },
-                        onShuffle = { requestNotifications(); viewModel.shuffleAll() },
-                    )
-                    PullToRefreshBox(
-                        isRefreshing = scan.scanning,
-                        onRefresh = viewModel::refresh,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        if (tracks.isEmpty()) {
-                            EmptyState(Icons.Filled.SearchOff, "No hay canciones que coincidan con \"$query\".")
-                        } else {
-                            LazyColumn(Modifier.fillMaxSize()) {
-                                items(tracks, key = { it.id }) { track ->
-                                    TrackRow(
-                                        track = track,
-                                        isCurrent = track.id == player.currentTrackId,
-                                        onClick = { requestNotifications(); viewModel.play(track) },
-                                        actions = buildList {
-                                            add(TrackAction("Agregar a playlist") { addingTrackId = track.id })
-                                            if (track.origin != Origin.LOCAL) add(TrackAction("Eliminar descarga") { viewModel.deleteDownload(track) })
-                                        },
-                                    )
+                    when (tab) {
+                        0 -> {
+                            PlayHeader(
+                                count = tracks.size,
+                                onPlay = { requestNotifications(); viewModel.playAll() },
+                                onShuffle = { requestNotifications(); viewModel.shuffleAll() },
+                            )
+                            PullToRefreshBox(
+                                isRefreshing = scan.scanning,
+                                onRefresh = viewModel::refresh,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                if (tracks.isEmpty()) {
+                                    EmptyState(Icons.Filled.SearchOff, "No hay canciones que coincidan con \"$query\".")
+                                } else {
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        if (!selecting) {
+                                            item(key = "hint") {
+                                                Text(
+                                                    "Mantén presionada una canción para seleccionar varias",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        items(tracks, key = { it.id }) { track ->
+                                            TrackRow(
+                                                track = track,
+                                                isCurrent = track.id == player.currentTrackId,
+                                                selectionMode = selecting,
+                                                selected = track.id in selection,
+                                                onClick = {
+                                                    if (selecting) viewModel.toggleSelection(track.id)
+                                                    else { requestNotifications(); viewModel.play(track) }
+                                                },
+                                                onLongClick = { viewModel.toggleSelection(track.id) },
+                                                actions = buildList {
+                                                    add(TrackAction("Agregar a playlist") { addingTrackIds = listOf(track.id) })
+                                                    track.artists.firstOrNull()?.let { add(TrackAction("Ver artista") { onOpenGroup(GroupKind.ARTIST, track.artistLine) }) }
+                                                    track.album?.let { add(TrackAction("Ver álbum") { onOpenGroup(GroupKind.ALBUM, it) }) }
+                                                    if (track.origin != Origin.LOCAL) add(TrackAction("Eliminar descarga") { viewModel.deleteDownload(track) })
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                        }
+                        1 -> GroupList(artists, Icons.Filled.Person, "No hay artistas.") { onOpenGroup(GroupKind.ARTIST, it.name) }
+                        else -> GroupList(albums, Icons.Filled.Album, "Tus canciones no tienen información de álbum.") {
+                            onOpenGroup(GroupKind.ALBUM, it.name)
                         }
                     }
                 }
@@ -195,13 +258,58 @@ fun LibraryScreen(
         }
     }
 
-    addingTrackId?.let { trackId ->
+    addingTrackIds?.let { ids ->
         AddToPlaylistDialog(
             playlists = playlists,
-            onPick = { viewModel.addToPlaylist(trackId, it); addingTrackId = null },
-            onCreateAndAdd = { viewModel.createPlaylistAndAdd(it, trackId); addingTrackId = null },
-            onDismiss = { addingTrackId = null },
+            onPick = { viewModel.addToPlaylist(ids, it); addingTrackIds = null },
+            onCreateAndAdd = { viewModel.createPlaylistAndAdd(it, ids); addingTrackIds = null },
+            onDismiss = { addingTrackIds = null },
         )
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Cancelar selección") }
+        Text(
+            if (count == 1) "1 seleccionada" else "$count seleccionadas",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onSelectAll) { Icon(Icons.Filled.SelectAll, "Seleccionar todas") }
+        IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, "Reproducir selección") }
+        FilledTonalButton(onClick = onAddToPlaylist) {
+            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Playlist")
+        }
+    }
+}
+
+@Composable
+private fun GroupList(groups: List<TrackGroup>, icon: ImageVector, emptyMessage: String, onOpen: (TrackGroup) -> Unit) {
+    if (groups.isEmpty()) {
+        EmptyState(icon, emptyMessage)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(groups, key = { it.name }) { g ->
+            ListItem(
+                modifier = Modifier.clickable { onOpen(g) },
+                leadingContent = { Artwork(g.artworkUrl, 52.dp) },
+                supportingContent = { Text(if (g.count == 1) "1 canción" else "${g.count} canciones") },
+            ) { Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
     }
 }
 

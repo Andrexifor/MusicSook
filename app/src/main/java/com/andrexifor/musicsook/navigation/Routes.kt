@@ -9,4 +9,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsRoute
 @Serializable data class PlaylistDetailRoute(val playlistId: String)
 @Serializable data class AddSongsRoute(val playlistId: String)
+@Serializable data class CollectionRoute(val kind: String, val name: String)
 @Serializable data object PlayerRoute

@@ -30,10 +30,13 @@ class AudioClassifierTest {
 
     @Test fun cleansNoiseFromTitles() {
         assertEquals("Perdida de tiempo", AudioClassifier.cleanTitle("Perdida de tiempo(Letra)"))
-        assertEquals("No Llores Mas Con Letra", AudioClassifier.cleanTitle("No Llores Mas Con Letra (192  kbps) (ytmp3s.me)"))
+        assertEquals("No Llores Mas", AudioClassifier.cleanTitle("No Llores Mas Con Letra (192  kbps) (ytmp3s.me)"))
+        assertEquals("Lejos", AudioClassifier.cleanTitle("Lejos - Video Oficial"))
         assertEquals("Eres Todo Para Mi", AudioClassifier.cleanTitle("Eres Todo Para Mi-"))
         assertEquals("Espina De Rosas", AudioClassifier.cleanTitle("Espina De Rosas (Video Oficial)"))
         assertEquals("Staring (DRUM TRACK)", AudioClassifier.cleanTitle("Staring (DRUM TRACK)"))
+        assertEquals("Katya Lel - My Marmolada russian", AudioClassifier.cleanTitle("Katya Lel - My Marmolada russian| letra en español"))
+        assertEquals("Blanco | Negro", AudioClassifier.cleanTitle("Blanco | Negro"))
     }
 
     @Test fun resolvesArtistUsingFrequencyAcrossLibrary() {
@@ -58,7 +61,7 @@ class AudioClassifierTest {
         assertEquals("6 Voltios", songs["sonreir"])
         assertEquals("6 Voltios", songs["Por tu culpa"])
         assertEquals("6 Voltios", songs["una triste sonrisa"])
-        assertEquals("Hizteria", songs["No Llores Mas Con Letra"])
+        assertEquals("Hizteria", songs["No Llores Mas"])
         assertEquals("Rayos Laser", songs["Se Borró"])
         assertEquals("Dayglow", songs["Can I Call You Tonight?"])
     }

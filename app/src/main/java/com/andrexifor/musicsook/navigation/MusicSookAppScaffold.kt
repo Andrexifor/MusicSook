@@ -21,7 +21,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.andrexifor.musicsook.feature.download.DownloadScreen
+import com.andrexifor.musicsook.feature.library.CollectionScreen
 import com.andrexifor.musicsook.feature.library.LibraryScreen
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import com.andrexifor.musicsook.feature.player.MiniPlayer
 import com.andrexifor.musicsook.feature.player.PlayerScreen
 import com.andrexifor.musicsook.feature.player.PlayerViewModel
@@ -79,7 +83,16 @@ fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
             modifier = Modifier.padding(padding),
         ) {
             composable<LibraryRoute> {
-                LibraryScreen(onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) })
+                LibraryScreen(
+                    onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) },
+                    onOpenGroup = { kind, name -> navController.navigate(CollectionRoute(kind.name, name)) },
+                )
+            }
+            composable<CollectionRoute> {
+                CollectionScreen(
+                    onBack = navController::popBackStack,
+                    onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) },
+                )
             }
             composable<PlaylistsRoute> {
                 PlaylistsScreen(onOpen = { navController.navigate(PlaylistDetailRoute(it)) })
@@ -99,7 +112,11 @@ fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
             composable<DownloadRoute> { DownloadScreen() }
             composable<SpotifyRoute> { SpotifyScreen() }
             composable<SettingsRoute> { SettingsScreen() }
-            composable<PlayerRoute> { PlayerScreen(onClose = navController::popBackStack) }
+            composable<PlayerRoute>(
+                enterTransition = { slideInVertically(tween(300)) { it } },
+                exitTransition = { slideOutVertically(tween(250)) { it } },
+                popExitTransition = { slideOutVertically(tween(250)) { it } },
+            ) { PlayerScreen(onClose = navController::popBackStack) }
         }
     }
 }

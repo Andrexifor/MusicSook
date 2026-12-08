@@ -73,16 +73,29 @@ object AudioClassifier {
     private val noiseWords = listOf(
         "letra", "lyrics", "lyric", "audio", "video", "videoclip", "oficial", "official", "kbps",
         "hd", "hq", "4k", "mp3", "visualizer", "visualiser", "con letra", "ytmp3", ".me", ".com", "download",
+        "subtitulado", "sub espanol", "traducida", "traduccion", "en espanol",
+    )
+    private val trailingNoise = Regex(
+        """[\s\-–|]+(con letra|letra|lyrics|lyric video|audio oficial|video oficial|official video|official audio|hd|hq)$""",
+        RegexOption.IGNORE_CASE,
     )
     private val bracketGroup = Regex("""[(\[{]([^)\]}]*)[)\]}]""")
 
     /** Quita "(Letra)", "[Official Video]", "(192 kbps)", "(ytmp3s.me)", guiones colgando, etc. */
     fun cleanTitle(raw: String): String {
         var s = raw.replace('_', ' ')
+        // "Canción | letra en español" -> "Canción"
+        val pipes = s.split('|')
+        if (pipes.size > 1) {
+            s = (listOf(pipes.first()) + pipes.drop(1).filterNot { seg -> noiseWords.any { normalize(seg).contains(it) } })
+                .joinToString(" | ")
+        }
         s = bracketGroup.replace(s) { m ->
             val inner = normalize(m.groupValues[1])
             if (noiseWords.any { inner.contains(it) }) " " else m.value
         }
+        // Ruido al final sin paréntesis: "No Llores Mas Con Letra" -> "No Llores Mas"
+        s = trailingNoise.replace(s.trim(), "")
         return s.replace(Regex("""\s{2,}"""), " ")
             .trim()
             .trim('-', '–', '.', ',', ' ', '|')

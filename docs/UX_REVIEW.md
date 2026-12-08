@@ -42,7 +42,11 @@
 | Búsqueda en Biblioteca | ✅ |
 | Selector "Agregar canciones" con casillas | ✅ |
 | Deslizar para quitar | ✅ |
-| Pestañas Artistas / Álbumes | ⏳ |
-| Selección múltiple con pulsación larga | ⏳ |
-| Reordenar arrastrando | ⏳ |
-| Reproductor por encima de la app, con cola | ⏳ |
+| Pestañas Artistas / Álbumes, con detalle | ✅ |
+| Selección múltiple con pulsación larga | ✅ |
+| Reordenar arrastrando | ✅ |
+| Reproductor que se abre desde abajo y se cierra deslizando | ✅ |
+| Cola "A continuación" en el reproductor | ⏳ |
+| Hoja de acciones (reproducir siguiente, agregar a la cola) | ⏳ |
+
+| Íconos de estado solo cuando aportan (descargada, solo online, no disponible) | ✅ |

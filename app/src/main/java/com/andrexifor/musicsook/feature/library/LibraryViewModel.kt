@@ -23,6 +23,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Artista o álbum con sus canciones. */
+data class TrackGroup(val name: String, val count: Int, val artworkUrl: String?)
+
+enum class GroupKind { ARTIST, ALBUM }
+
 /** Mensaje para el snackbar; [playlistId] permite ofrecer "Ver". */
 data class UiMessage(val text: String, val playlistId: String? = null)
 
@@ -50,6 +55,14 @@ class LibraryViewModel @Inject constructor(
 
     val tracks: StateFlow<List<Track>> = combine(allTracks, _query) { list, q -> filter(list, q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val artists: StateFlow<List<TrackGroup>> = tracks.map { groups(it, GroupKind.ARTIST) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val albums: StateFlow<List<TrackGroup>> = tracks.map { groups(it, GroupKind.ALBUM) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _selection = MutableStateFlow<Set<String>>(emptySet())
+    val selection: StateFlow<Set<String>> = _selection.asStateFlow()
 
     val scanState: StateFlow<ScanState> = library.scanState
     val player: StateFlow<PlayerUiState> = playback.state
@@ -99,22 +112,35 @@ class LibraryViewModel @Inject constructor(
 
     fun shuffleAll() = playback.playShuffled(tracks.value)
 
-    fun addToPlaylist(trackId: String, playlist: Playlist) {
+    fun addToPlaylist(trackIds: List<String>, playlist: Playlist) {
         viewModelScope.launch {
-            val added = playlists.addTrack(playlist.id, trackId)
-            _message.value = UiMessage(
-                if (added) "Agregada a ${playlist.name}" else "Ya estaba en ${playlist.name}",
-                playlist.id,
-            )
+            val added = playlists.addTracks(playlist.id, trackIds)
+            _message.value = UiMessage(addedMessage(added, trackIds.size, playlist.name), playlist.id)
+            clearSelection()
         }
     }
 
-    fun createPlaylistAndAdd(name: String, trackId: String) {
+    fun createPlaylistAndAdd(name: String, trackIds: List<String>) {
         viewModelScope.launch {
             val id = playlists.create(name)
-            playlists.addTrack(id, trackId)
-            _message.value = UiMessage("Agregada a ${name.trim()}", id)
+            val added = playlists.addTracks(id, trackIds)
+            _message.value = UiMessage(addedMessage(added, trackIds.size, name.trim()), id)
+            clearSelection()
         }
+    }
+
+    // --- Selección múltiple ---
+    fun toggleSelection(trackId: String) {
+        _selection.value = _selection.value.let { if (trackId in it) it - trackId else it + trackId }
+    }
+
+    fun selectAll() { _selection.value = tracks.value.map { it.id }.toSet() }
+    fun clearSelection() { _selection.value = emptySet() }
+
+    fun playSelection() {
+        val selected = tracks.value.filter { it.id in _selection.value }
+        if (selected.isNotEmpty()) playback.playQueue(selected, 0)
+        clearSelection()
     }
 
     fun deleteDownload(track: Track) {
@@ -126,6 +152,12 @@ class LibraryViewModel @Inject constructor(
 
     fun messageShown() { _message.value = null }
 
+    private fun groups(list: List<Track>, kind: GroupKind): List<TrackGroup> =
+        list.groupBy { if (kind == GroupKind.ARTIST) it.artistLine.ifBlank { UNKNOWN_ARTIST } else it.album ?: "" }
+            .filterKeys { it.isNotBlank() }
+            .map { (name, items) -> TrackGroup(name, items.size, items.firstNotNullOfOrNull { it.artworkUrl }) }
+            .sortedWith(compareBy<TrackGroup> { it.name == UNKNOWN_ARTIST }.thenBy { it.name.lowercase() })
+
     private fun filter(list: List<Track>, q: String): List<Track> {
         val needle = AudioClassifier.normalize(q)
         if (needle.isBlank()) return list
@@ -133,4 +165,13 @@ class LibraryViewModel @Inject constructor(
             AudioClassifier.normalize("${t.title} ${t.artistLine} ${t.album.orEmpty()}").contains(needle)
         }
     }
+}
+
+const val UNKNOWN_ARTIST = "Artista desconocido"
+
+internal fun addedMessage(added: Int, requested: Int, playlistName: String): String = when {
+    added == 0 && requested == 1 -> "Ya estaba en $playlistName"
+    added == 0 -> "Ya estaban todas en $playlistName"
+    added == 1 -> "1 canción agregada a $playlistName"
+    else -> "$added canciones agregadas a $playlistName"
 }

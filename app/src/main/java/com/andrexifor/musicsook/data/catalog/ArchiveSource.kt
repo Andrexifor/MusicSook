@@ -100,7 +100,9 @@ class ArchiveSource @Inject constructor(
                 CatalogTrack(
                     source = CatalogSource.ARCHIVE,
                     sourceId = "$id/$name",
-                    title = f.str("title") ?: name.substringAfterLast('/').substringBeforeLast('.'),
+                    title = f.str("title")
+                        ?: itemTitle.takeIf { best.size == 1 && it != null }
+                        ?: prettyFileName(name),
                     artist = f.str("creator") ?: f.str("artist") ?: itemCreator,
                     album = f.str("album")?.takeUnless { it.startsWith("http") } ?: itemTitle,
                     durationMs = durationMs,
@@ -112,6 +114,15 @@ class ArchiveSource @Inject constructor(
                 )
             }.sortedBy { it.sourceId }
         }
+
+        /** "03_mi-cancion_64kb.mp3" -> "mi cancion". */
+        internal fun prettyFileName(name: String): String =
+            name.substringAfterLast('/').substringBeforeLast('.')
+                .replace(Regex("""_(64|128|vbr)kb$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""^\d{1,3}[\s._-]+"""), "")
+                .replace('_', ' ').replace('-', ' ')
+                .replace(Regex("""\s+"""), " ").trim()
+                .ifBlank { name }
 
         private fun encodePath(path: String) =
             path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }

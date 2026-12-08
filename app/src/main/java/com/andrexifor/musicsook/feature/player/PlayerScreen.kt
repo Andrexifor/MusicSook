@@ -1,5 +1,18 @@
 package com.andrexifor.musicsook.feature.player
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,13 +60,38 @@ import com.andrexifor.musicsook.playback.RepeatMode
 fun PlayerScreen(onClose: () -> Unit, viewModel: PlayerViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val inactive = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+    val closeThreshold = with(LocalDensity.current) { 160.dp.toPx() }
 
     Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, dragOffset.value.roundToInt()) }
+            .background(MaterialTheme.colorScheme.surface)
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta ->
+                    scope.launch { dragOffset.snapTo((dragOffset.value + delta).coerceAtLeast(0f)) }
+                },
+                onDragStopped = { velocity ->
+                    if (dragOffset.value > closeThreshold || velocity > 2_000f) onClose()
+                    else dragOffset.animateTo(0f)
+                },
+            )
+            .statusBarsPadding()
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(Modifier.fillMaxWidth()) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Cerrar") }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(Icons.Filled.KeyboardArrowDown, "Cerrar")
+            }
+            // Indicador de que se puede deslizar hacia abajo.
+            Box(
+                Modifier.size(width = 36.dp, height = 4.dp)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
+            )
         }
         Spacer(Modifier.weight(0.5f))
         Artwork(state.artworkUri, 300.dp, Modifier.fillMaxWidth().aspectRatio(1f))

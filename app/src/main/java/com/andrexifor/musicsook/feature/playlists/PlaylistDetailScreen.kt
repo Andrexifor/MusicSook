@@ -57,6 +57,16 @@ import com.andrexifor.musicsook.core.model.Playlist
 import com.andrexifor.musicsook.core.model.Track
 import com.andrexifor.musicsook.feature.library.rememberNotificationPermissionRequester
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +81,15 @@ fun PlaylistDetailScreen(
     val removed by viewModel.removed.collectAsStateWithLifecycle()
     val requestNotifications = rememberNotificationPermissionRequester()
     val snackbar = remember { SnackbarHostState() }
+    // Orden local mientras se arrastra; se guarda al soltar.
+    var order by remember(tracks) { mutableStateOf(tracks) }
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val fromIdx = order.indexOfFirst { it.id == from.key }
+        val toIdx = order.indexOfFirst { it.id == to.key }
+        if (fromIdx >= 0 && toIdx >= 0) order = order.toMutableList().apply { add(toIdx, removeAt(fromIdx)) }
+    }
+    val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(removed) {
         val r = removed ?: return@LaunchedEffect
@@ -92,7 +111,7 @@ fun PlaylistDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "header") {
                 Header(
                     playlist = playlist,
@@ -111,18 +130,33 @@ fun PlaylistDetailScreen(
                     )
                 }
             }
-            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
-                SwipeToRemove(onRemove = { viewModel.remove(track) }, modifier = Modifier.animateItem()) {
-                    TrackRow(
-                        track = track,
-                        isCurrent = track.id == player.currentTrackId,
-                        onClick = { requestNotifications(); viewModel.play(track) },
-                        actions = buildList {
-                            if (index > 0) add(TrackAction("Mover arriba") { viewModel.move(index, index - 1) })
-                            if (index < tracks.lastIndex) add(TrackAction("Mover abajo") { viewModel.move(index, index + 1) })
-                            add(TrackAction("Quitar de la playlist") { viewModel.remove(track) })
-                        },
-                    )
+            itemsIndexed(order, key = { _, t -> t.id }) { index, track ->
+                ReorderableItem(reorderState, key = track.id) { dragging ->
+                    val elevation by animateDpAsState(if (dragging) 8.dp else 0.dp, label = "drag")
+                    Surface(shadowElevation = elevation) {
+                        SwipeToRemove(onRemove = { viewModel.remove(track) }) {
+                            TrackRow(
+                                track = track,
+                                isCurrent = track.id == player.currentTrackId,
+                                onClick = { requestNotifications(); viewModel.play(track) },
+                                actions = buildList {
+                                    // Alternativa accesible al arrastre.
+                                    if (index > 0) add(TrackAction("Mover arriba") { viewModel.move(index, index - 1) })
+                                    if (index < order.lastIndex) add(TrackAction("Mover abajo") { viewModel.move(index, index + 1) })
+                                    add(TrackAction("Quitar de la playlist") { viewModel.remove(track) })
+                                },
+                                dragHandle = {
+                                    IconButton(
+                                        onClick = {},
+                                        modifier = Modifier.draggableHandle(
+                                            onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                            onDragStopped = { viewModel.setOrder(order.map { it.id }) },
+                                        ),
+                                    ) { Icon(Icons.Filled.DragHandle, "Arrastrar para reordenar") }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

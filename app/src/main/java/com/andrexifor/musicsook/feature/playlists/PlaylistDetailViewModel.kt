@@ -68,6 +68,10 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun removedShown() { _removed.value = null }
 
+    fun setOrder(trackIds: List<String>) {
+        viewModelScope.launch { repository.setOrder(playlistId, trackIds) }
+    }
+
     fun move(from: Int, to: Int) {
         viewModelScope.launch { repository.move(playlistId, from, to) }
     }

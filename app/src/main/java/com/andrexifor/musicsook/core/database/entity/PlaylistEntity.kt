@@ -9,6 +9,7 @@ data class PlaylistEntity(
     @PrimaryKey val id: String,
     val name: String,
     val origin: PlaylistOrigin,
+    /** Sin uso (integración con Spotify descartada); se mantiene para no migrar la base de datos. */
     val spotifyId: String? = null,
     val snapshotId: String? = null,
     val artworkUrl: String? = null,

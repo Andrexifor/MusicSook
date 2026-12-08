@@ -18,7 +18,9 @@ class Converters {
     @TypeConverter fun toDownloadState(value: String): DownloadState = DownloadState.valueOf(value)
 
     @TypeConverter fun fromPlaylistOrigin(value: PlaylistOrigin): String = value.name
-    @TypeConverter fun toPlaylistOrigin(value: String): PlaylistOrigin = PlaylistOrigin.valueOf(value)
+    // Valores de versiones anteriores (p. ej. SPOTIFY) se leen como playlist propia.
+    @TypeConverter fun toPlaylistOrigin(value: String): PlaylistOrigin =
+        PlaylistOrigin.entries.firstOrNull { it.name == value } ?: PlaylistOrigin.LOCAL
 
     @TypeConverter fun fromMatchStatus(value: MatchStatus): String = value.name
     @TypeConverter fun toMatchStatus(value: String): MatchStatus = MatchStatus.valueOf(value)

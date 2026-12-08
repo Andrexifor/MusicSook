@@ -2,10 +2,9 @@ package com.andrexifor.musicsook
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
-import com.andrexifor.musicsook.data.spotify.SpotifyRepository
+import com.andrexifor.musicsook.data.youtube.YouTubeItem
+import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
 import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -25,15 +24,12 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var preferencesRepository: UserPreferencesRepository
-    @Inject lateinit var spotifyRepository: SpotifyRepository
-
-    /** Se incrementa para pedir a la navegación que abra la pantalla de Spotify. */
-    private var openSpotifyRequest by mutableIntStateOf(0)
+    @Inject lateinit var youTubeLauncher: YouTubePlayerLauncher
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) handleSpotifyRedirect(intent)
+        handleDebugIntent(intent)
         setContent {
             val prefs by preferencesRepository.preferences.collectAsStateWithLifecycle(UserPreferences())
             val dark = prefs.isDark()
@@ -45,27 +41,24 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
             MusicSookTheme(prefs) {
-                MusicSookAppScaffold(openSpotifyRequest = openSpotifyRequest)
+                MusicSookAppScaffold()
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleSpotifyRedirect(intent)
+        handleDebugIntent(intent)
     }
 
-    private fun handleSpotifyRedirect(intent: Intent?) {
-        val uri = intent?.data ?: return
-        if (uri.scheme != "musicsook" || uri.host != "callback") return
-        setIntent(Intent(intent).setData(null)) // no reprocesar al recrear
-        openSpotifyRequest++
+    /** Solo en debug: `adb shell am start -n .../.MainActivity --es yt_debug VIDEO_ID` abre el reproductor. */
+    private fun handleDebugIntent(intent: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        val ids = intent?.getStringExtra("yt_debug")?.split(',')?.filter { it.isNotBlank() } ?: return
+        intent.removeExtra("yt_debug")
         lifecycleScope.launch {
-            try {
-                spotifyRepository.handleRedirect(uri)
-            } catch (e: Exception) {
-                spotifyRepository.reportConnectError(e.message ?: "No se pudo conectar con Spotify")
-            }
+            kotlinx.coroutines.delay(800) // espera a que la navegación esté lista
+            youTubeLauncher.play(ids.mapIndexed { i, id -> YouTubeItem(id, "Prueba ${i + 1}", "YouTube", null, null) }, 0)
         }
     }
 }

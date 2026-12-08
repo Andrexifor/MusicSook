@@ -22,6 +22,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.andrexifor.musicsook.feature.download.DownloadScreen
 import com.andrexifor.musicsook.feature.library.CollectionScreen
+import com.andrexifor.musicsook.feature.youtube.YouTubePlayerScreen
+import androidx.compose.runtime.LaunchedEffect
 import com.andrexifor.musicsook.feature.library.LibraryScreen
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
@@ -33,19 +35,20 @@ import com.andrexifor.musicsook.feature.playlists.AddSongsScreen
 import com.andrexifor.musicsook.feature.playlists.PlaylistDetailScreen
 import com.andrexifor.musicsook.feature.playlists.PlaylistsScreen
 import com.andrexifor.musicsook.feature.settings.SettingsScreen
-import com.andrexifor.musicsook.feature.spotify.SpotifyScreen
 
 @Composable
-fun MusicSookAppScaffold(openSpotifyRequest: Int = 0, playerViewModel: PlayerViewModel = hiltViewModel()) {
+fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
     val navController = rememberNavController()
-    androidx.compose.runtime.LaunchedEffect(openSpotifyRequest) {
-        if (openSpotifyRequest > 0) navController.navigate(SpotifyRoute) { launchSingleTop = true }
-    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
     val onPlayerScreen = currentDestination?.hasRoute(PlayerRoute::class) == true
-    val fullScreen = onPlayerScreen || currentDestination?.hasRoute(AddSongsRoute::class) == true
+    val fullScreen = onPlayerScreen || currentDestination?.hasRoute(AddSongsRoute::class) == true ||
+        currentDestination?.hasRoute(YouTubePlayerRoute::class) == true
+    val appViewModel: AppViewModel = hiltViewModel()
+    LaunchedEffect(Unit) {
+        appViewModel.youtubeRequests.collect { navController.navigate(YouTubePlayerRoute) { launchSingleTop = true } }
+    }
 
     Scaffold(
         bottomBar = {
@@ -98,10 +101,7 @@ fun MusicSookAppScaffold(openSpotifyRequest: Int = 0, playerViewModel: PlayerVie
                 )
             }
             composable<PlaylistsRoute> {
-                PlaylistsScreen(
-                    onOpen = { navController.navigate(PlaylistDetailRoute(it)) },
-                    onOpenSpotify = { navController.navigate(SpotifyRoute) },
-                )
+                PlaylistsScreen(onOpen = { navController.navigate(PlaylistDetailRoute(it)) })
             }
             composable<PlaylistDetailRoute> {
                 PlaylistDetailScreen(
@@ -116,13 +116,11 @@ fun MusicSookAppScaffold(openSpotifyRequest: Int = 0, playerViewModel: PlayerVie
                 )
             }
             composable<DownloadRoute> { DownloadScreen() }
-            composable<SpotifyRoute> {
-                SpotifyScreen(
-                    onBack = navController::popBackStack,
-                    onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) },
-                )
-            }
-            composable<SettingsRoute> { SettingsScreen(onOpenSpotify = { navController.navigate(SpotifyRoute) }) }
+            composable<SettingsRoute> { SettingsScreen() }
+            composable<YouTubePlayerRoute>(
+                enterTransition = { slideInVertically(tween(300)) { it } },
+                popExitTransition = { slideOutVertically(tween(250)) { it } },
+            ) { YouTubePlayerScreen(onClose = navController::popBackStack) }
             composable<PlayerRoute>(
                 enterTransition = { slideInVertically(tween(300)) { it } },
                 exitTransition = { slideOutVertically(tween(250)) { it } },

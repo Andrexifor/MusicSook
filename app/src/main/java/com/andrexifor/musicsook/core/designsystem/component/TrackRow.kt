@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
@@ -90,8 +89,7 @@ fun TrackRow(
     dragHandle: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val pending = track.origin == Origin.SPOTIFY && !track.isOffline && !track.isOnlineOnly
-    val dimmed = track.localUnavailable || pending
+    val dimmed = track.localUnavailable
     ListItem(
         modifier = modifier
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -122,7 +120,6 @@ fun TrackRow(
                 Text(
                     when {
                         track.localUnavailable -> "No disponible: el archivo se movió o se borró"
-                        pending -> "${track.artistLine} · no está en tu teléfono"
                         track.artistLine.isBlank() -> "Artista desconocido"
                         else -> track.artistLine
                     },
@@ -165,8 +162,6 @@ fun TrackRow(
 private fun StatusBadge(track: Track) {
     val (icon, desc, tint) = when {
         track.localUnavailable -> Triple(Icons.Filled.ErrorOutline, "No disponible", MaterialTheme.colorScheme.error)
-        track.origin == Origin.SPOTIFY && !track.isOffline && !track.isOnlineOnly ->
-            Triple(Icons.Filled.CloudOff, "Aún sin audio", MaterialTheme.colorScheme.onSurfaceVariant)
         track.isOnlineOnly -> Triple(Icons.Filled.SmartDisplay, "Solo con internet", MaterialTheme.colorScheme.onSurfaceVariant)
         track.isOffline && track.origin != Origin.LOCAL -> Triple(Icons.Filled.DownloadDone, "Descargada", MaterialTheme.colorScheme.primary)
         else -> return

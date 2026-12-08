@@ -32,8 +32,8 @@ android {
             rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
         }
         buildConfigField("String", "JAMENDO_CLIENT_ID", "\"${localProps.getProperty("jamendo.clientId", "")}\"")
-        // Client ID público de Spotify (PKCE, sin secreto): spotify.clientId=... en local.properties.
-        buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProps.getProperty("spotify.clientId", "")}\"")
+        // API key de YouTube Data API v3 (solo búsqueda): youtube.apiKey=... en local.properties.
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("youtube.apiKey", "")}\"")
     }
 
     buildTypes {

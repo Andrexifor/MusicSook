@@ -11,6 +11,7 @@ import com.andrexifor.musicsook.data.library.ScanState
 import com.andrexifor.musicsook.data.download.DownloadRepository
 import com.andrexifor.musicsook.data.playlist.PlaylistRepository
 import com.andrexifor.musicsook.playback.PlaybackController
+import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
 import com.andrexifor.musicsook.playback.PlayerUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ class LibraryViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val playlists: PlaylistRepository,
     private val playback: PlaybackController,
+    private val youtubePlayer: YouTubePlayerLauncher,
     private val preferences: UserPreferencesRepository,
     private val downloads: DownloadRepository,
 ) : ViewModel() {
@@ -96,6 +98,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun play(track: Track) {
+        if (track.isOnlineOnly) return youtubePlayer.playTracks(tracks.value, track)
         if (!track.isOffline) {
             _message.value = UiMessage("Este archivo ya no está en el teléfono")
             return
@@ -160,7 +163,9 @@ class LibraryViewModel @Inject constructor(
     fun deleteDownload(track: Track) {
         viewModelScope.launch {
             downloads.delete(track.id)
-            _message.value = UiMessage("Descarga eliminada: ${track.title}")
+            _message.value = UiMessage(
+                if (track.isOnlineOnly) "Quitada de tu biblioteca: ${track.title}" else "Descarga eliminada: ${track.title}",
+            )
         }
     }
 

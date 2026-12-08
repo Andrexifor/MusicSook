@@ -14,8 +14,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TrackDao {
     @Transaction
-    // Las canciones importadas de Spotify solo viven en sus playlists hasta que tengan audio (Fase 4).
-    @Query("SELECT * FROM track WHERE origin != 'SPOTIFY' ORDER BY title COLLATE NOCASE")
+    @Query("SELECT * FROM track ORDER BY title COLLATE NOCASE")
     fun observeAll(): Flow<List<TrackWithDetails>>
 
     @Transaction
@@ -53,6 +52,9 @@ interface TrackDao {
 
     @Query("SELECT artworkUrl FROM track WHERE artworkUrl IS NOT NULL")
     suspend fun allArtworkUrls(): List<String>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertMatch(match: com.andrexifor.musicsook.core.database.entity.TrackMatchEntity)
 
     @Query("DELETE FROM track WHERE id = :id")
     suspend fun delete(id: String)

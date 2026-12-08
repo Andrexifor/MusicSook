@@ -9,6 +9,7 @@ import com.andrexifor.musicsook.core.model.Track
 import com.andrexifor.musicsook.data.playlist.PlaylistRepository
 import com.andrexifor.musicsook.navigation.PlaylistDetailRoute
 import com.andrexifor.musicsook.playback.PlaybackController
+import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +27,7 @@ class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: PlaylistRepository,
     private val playback: PlaybackController,
+    private val youtubePlayer: YouTubePlayerLauncher,
 ) : ViewModel() {
     val playlistId = savedStateHandle.toRoute<PlaylistDetailRoute>().playlistId
 
@@ -42,6 +44,7 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun play(track: Track) {
         val list = tracks.value
+        if (track.isOnlineOnly) return youtubePlayer.playTracks(list, track)
         playback.playQueue(list, list.indexOfFirst { it.id == track.id })
     }
 

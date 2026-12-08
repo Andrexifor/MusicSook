@@ -246,7 +246,9 @@ fun LibraryScreen(
                                                     add(TrackAction("Agregar a playlist") { addingTrackIds = listOf(track.id) })
                                                     track.artists.firstOrNull()?.let { add(TrackAction("Ver artista") { onOpenGroup(GroupKind.ARTIST, track.artistLine) }) }
                                                     track.album?.let { add(TrackAction("Ver álbum") { onOpenGroup(GroupKind.ALBUM, it) }) }
-                                                    if (track.origin != Origin.LOCAL) add(TrackAction("Eliminar descarga") { viewModel.deleteDownload(track) })
+                                                    if (track.origin != Origin.LOCAL) {
+                                                        add(TrackAction(if (track.isOnlineOnly) "Quitar de la biblioteca" else "Eliminar descarga") { viewModel.deleteDownload(track) })
+                                                    }
                                                 },
                                             )
                                         }

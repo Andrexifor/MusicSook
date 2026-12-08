@@ -18,13 +18,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.ui.Alignment
-import com.andrexifor.musicsook.core.model.PlaylistOrigin
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -49,7 +42,6 @@ import com.andrexifor.musicsook.core.model.Playlist
 @Composable
 fun PlaylistsScreen(
     onOpen: (String) -> Unit,
-    onOpenSpotify: () -> Unit,
     viewModel: PlaylistsViewModel = hiltViewModel(),
 ) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -71,37 +63,21 @@ fun PlaylistsScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (playlists.isEmpty()) {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f)) {
-                        EmptyState(
-                            icon = Icons.AutoMirrored.Filled.QueueMusic,
-                            title = "Crea tu primera playlist",
-                            message = "Agrupa tus canciones favoritas para escucharlas cuando quieras.",
-                            actionLabel = "Nueva playlist",
-                            onAction = { creating = true },
-                        )
-                    }
-                    TextButton(onClick = onOpenSpotify, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp)) {
-                        Icon(Icons.Filled.Link, null); Spacer(Modifier.width(8.dp)); Text("Importar desde Spotify")
-                    }
-                }
+                EmptyState(
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    title = "Crea tu primera playlist",
+                    message = "Agrupa tus canciones favoritas para escucharlas cuando quieras.",
+                    actionLabel = "Nueva playlist",
+                    onAction = { creating = true },
+                )
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                    item(key = "spotify") {
-                        ListItem(
-                            modifier = Modifier.clickable(onClick = onOpenSpotify),
-                            leadingContent = { Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Link, null) } },
-                            supportingContent = { Text("Trae tus playlists de Spotify") },
-                        ) { Text("Importar desde Spotify", style = MaterialTheme.typography.titleMedium) }
-                    }
                     items(playlists, key = { it.id }) { playlist ->
                         var menu by remember { mutableStateOf(false) }
                         ListItem(
                             modifier = Modifier.clickable { onOpen(playlist.id) },
                             leadingContent = { Artwork(playlist.coverUrl, 56.dp) },
-                            supportingContent = {
-                                Text((if (playlist.origin == PlaylistOrigin.SPOTIFY) "Spotify · " else "") + playlist.countLabel())
-                            },
+                            supportingContent = { Text(playlist.countLabel()) },
                             trailingContent = {
                                 Box {
                                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opciones de ${playlist.name}") }

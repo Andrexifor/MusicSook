@@ -21,6 +21,7 @@ class FakePlaybackController : PlaybackController {
     override fun skipToQueueItem(index: Int) {}
     override fun removeFromQueue(index: Int) {}
     override fun togglePlayPause() { toggles++ }
+    override fun pause() {}
     override fun next() {}
     override fun previous() {}
     override fun seekTo(positionMs: Long) {}

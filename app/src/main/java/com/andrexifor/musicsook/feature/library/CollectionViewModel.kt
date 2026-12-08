@@ -10,6 +10,7 @@ import com.andrexifor.musicsook.data.library.LibraryRepository
 import com.andrexifor.musicsook.data.playlist.PlaylistRepository
 import com.andrexifor.musicsook.navigation.CollectionRoute
 import com.andrexifor.musicsook.playback.PlaybackController
+import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +28,7 @@ class CollectionViewModel @Inject constructor(
     library: LibraryRepository,
     private val playlists: PlaylistRepository,
     private val playback: PlaybackController,
+    private val youtubePlayer: YouTubePlayerLauncher,
 ) : ViewModel() {
     private val route = savedStateHandle.toRoute<CollectionRoute>()
     val kind: GroupKind = GroupKind.valueOf(route.kind)
@@ -50,7 +52,10 @@ class CollectionViewModel @Inject constructor(
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
 
-    fun play(track: Track) = playback.playQueue(tracks.value, tracks.value.indexOfFirst { it.id == track.id })
+    fun play(track: Track) {
+        if (track.isOnlineOnly) return youtubePlayer.playTracks(tracks.value, track)
+        playback.playQueue(tracks.value, tracks.value.indexOfFirst { it.id == track.id })
+    }
     fun playAll() { tracks.value.indexOfFirst { it.isOffline }.takeIf { it >= 0 }?.let { playback.playQueue(tracks.value, it) } }
     fun shuffle() = playback.playShuffled(tracks.value)
 

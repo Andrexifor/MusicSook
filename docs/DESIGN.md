@@ -190,7 +190,7 @@ La disponibilidad se deriva: `offline = LocalFile COMPLETED`, `online = TrackMat
 | Reproducción offline | Media3 (ExoPlayer, MediaSessionService) |
 | Reproducción YouTube | `android-youtube-player` (envuelve el IFrame oficial) |
 | Descargas | WorkManager |
-| OAuth | PKCE propio (`SpotifyAuth`, sin dependencias) + navegador del sistema |
+| OAuth | AppAuth-Android o Spotify Android Auth library |
 | Cifrado de tokens | Tink + Android Keystore |
 
 ---
@@ -244,15 +244,13 @@ La disponibilidad se deriva: `offline = LocalFile COMPLETED`, `online = TrackMat
 | 0 ✅ | Migrar a Compose, Hilt, Room, navegación, tema | App vacía con pestañas |
 | 1 ✅ | Escaneo automático de canciones del dispositivo + reproductor offline (Media3) | **Ya funciona sin internet** |
 | 2 ✅ | Búsqueda y descarga Jamendo / Internet Archive + gestión de espacio | Descargas legales offline |
-| 3 🟡 | Vincular Spotify + importar playlists (código listo; falta el Client ID para probarlo) | Biblioteca de Spotify visible |
-| 4 | Match YouTube + reproductor embebido + cola mixta | Escuchar tus playlists de Spotify vía YouTube |
+| 3 ❌ | ~~Vincular Spotify + importar playlists~~ — **descartada (dic. 2026)**: desde feb. 2026 Spotify exige Premium a la cuenta dueña de la app y solo deja leer playlists propias. Se probó también la importación por archivo; el usuario prefirió quitarla | — |
+| 4 🟡 | Búsqueda en YouTube (pestaña Descargar → YouTube) + reproductor embebido (IFrame API en WebView) + guardar en biblioteca/playlists como "solo con internet". Código listo y reproductor probado en el teléfono; falta la API key para buscar | Escuchar cualquier canción con internet dentro de la app |
 | 5 | Pulido: revisión de matches, ajustes de calidad/espacio, pruebas | v1 |
 
 ## 8. Pendientes / supuestos a validar
 
-- [ ] Registrar la app en Spotify Developer Dashboard (client ID, redirect URI `musicsook://callback`) y ponerlo en `local.properties` como `spotify.clientId=...`. Desde feb. 2026 el dueño de la app necesita **Spotify Premium** y el modo desarrollo admite **máximo 5 usuarios**.
-- [ ] Limitación de Spotify (feb. 2026): en modo desarrollo solo se leen los ítems de playlists **propias o colaborativas** (`/playlists/{id}/items`). Las de otras personas aparecen pero no se pueden importar.
-- [ ] Crear el proyecto en Google Cloud y la API key de YouTube Data API v3, restringida a Android.
+- [ ] Crear el proyecto en Google Cloud y la API key de YouTube Data API v3, restringida a Android (paquete `com.andrexifor.musicsook` + SHA1 del certificado), y ponerla en `local.properties` como `youtube.apiKey=...`. Cuota gratuita: 10 000 unidades/día ≈ 100 búsquedas.
 - [ ] Obtener el `client_id` de Jamendo y ponerlo en `local.properties` como `jamendo.clientId=...` (sin él, solo se usa Internet Archive).
-- [ ] Revisar la Spotify Developer Policy y los términos de YouTube API vigentes antes de publicar.
+- [ ] Revisar los términos de YouTube API vigentes antes de publicar (video visible, sin reproducción en segundo plano, sin descargar).
 - [x] `applicationId` = `com.andrexifor.musicsook`.

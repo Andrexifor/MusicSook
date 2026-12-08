@@ -5,7 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
 import com.andrexifor.musicsook.core.model.MatchStatus
 
-/** Match de una canción de Spotify con un video de YouTube (se usa en la Fase 4). */
+/** Video de YouTube asociado a una canción (Fase 4): se reproduce embebido, solo con internet. */
 @Entity(
     tableName = "track_match",
     foreignKeys = [

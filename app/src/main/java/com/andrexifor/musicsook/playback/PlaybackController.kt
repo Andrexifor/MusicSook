@@ -51,6 +51,7 @@ interface PlaybackController {
     fun skipToQueueItem(index: Int)
     fun removeFromQueue(index: Int)
     fun togglePlayPause()
+    fun pause()
     fun next()
     fun previous()
     fun seekTo(positionMs: Long)

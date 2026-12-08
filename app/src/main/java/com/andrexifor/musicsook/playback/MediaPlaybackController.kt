@@ -195,6 +195,10 @@ class MediaPlaybackController @Inject constructor(
         if (index in 0 until c.mediaItemCount && index != c.currentMediaItemIndex) c.removeMediaItem(index)
     }
 
+    override fun pause() {
+        if (controller != null) withController { it.pause() }
+    }
+
     override fun togglePlayPause() = withController { c ->
         when {
             c.isPlaying -> c.pause()

@@ -9,6 +9,17 @@ plugins {
     alias(libs.plugins.room)
 }
 
+// Claves y secretos locales (local.properties no se sube a git).
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val appVersionName = "1.0.0"
+
+base {
+    // APK: MusicSook-v1.0.0-release.apk
+    archivesName.set("MusicSook-v$appVersionName")
+}
+
 android {
     namespace = "com.andrexifor.musicsook"
     compileSdk {
@@ -22,25 +33,38 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Clave pública de la API de Jamendo (https://devportal.jamendo.com). Se lee de local.properties
         // (jamendo.clientId=...) para no subirla a git. Sin clave, Jamendo queda desactivado.
-        val localProps = Properties().apply {
-            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-        }
         buildConfigField("String", "JAMENDO_CLIENT_ID", "\"${localProps.getProperty("jamendo.clientId", "")}\"")
         // API key de YouTube Data API v3 (solo búsqueda): youtube.apiKey=... en local.properties.
         buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("youtube.apiKey", "")}\"")
     }
 
+    signingConfigs {
+        // Solo si local.properties tiene la firma de release (ver docs/RELEASE.md).
+        if (localProps.getProperty("release.storeFile") != null) {
+            create("release") {
+                storeFile = file(localProps.getProperty("release.storeFile"))
+                storePassword = localProps.getProperty("release.storePassword")
+                keyAlias = localProps.getProperty("release.keyAlias")
+                keyPassword = localProps.getProperty("release.keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+            // R8 en toda la app (optimizar solo algunos paquetes rompía el acceso entre clases: IllegalAccessError).
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
             }
         }
     }

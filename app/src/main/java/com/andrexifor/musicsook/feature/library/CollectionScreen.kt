@@ -66,7 +66,7 @@ fun CollectionScreen(
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
         viewModel.messageShown()
-        if (snackbar.showSnackbar(m.text, actionLabel = "Ver") == SnackbarResult.ActionPerformed) m.playlistId?.let(onOpenPlaylist)
+        if (snackbar.showSnackbar(m.text, actionLabel = m.playlistId?.let { "Ver" }) == SnackbarResult.ActionPerformed) m.playlistId?.let(onOpenPlaylist)
     }
 
     Scaffold(
@@ -115,7 +115,13 @@ fun CollectionScreen(
                     track = track,
                     isCurrent = track.id == player.currentTrackId,
                     onClick = { requestNotifications(); viewModel.play(track) },
-                    actions = listOf(TrackAction("Agregar a playlist") { adding = listOf(track.id) }),
+                    actions = buildList {
+                        if (track.isOffline) {
+                            add(TrackAction("Reproducir a continuación") { viewModel.playNext(track) })
+                            add(TrackAction("Agregar a la cola") { viewModel.addToQueue(track) })
+                        }
+                        add(TrackAction("Agregar a playlist") { adding = listOf(track.id) })
+                    },
                 )
             }
         }

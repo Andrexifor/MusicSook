@@ -46,6 +46,6 @@
 | Selección múltiple con pulsación larga | ✅ |
 | Reordenar arrastrando | ✅ |
 | Reproductor que se abre desde abajo y se cierra deslizando | ✅ |
-| Cola "A continuación" en el reproductor | ⏳ |
-| Hoja de acciones (reproducir siguiente, agregar a la cola) | ⏳ |
+| Cola "A continuación" en el reproductor (saltar y quitar) | ✅ |
+| Reproducir a continuación y agregar a la cola (menú y selección múltiple) | ✅ |
 | Íconos de estado solo cuando aportan (descargada, solo online, no disponible) | ✅ |

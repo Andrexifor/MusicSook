@@ -5,6 +5,15 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class RepeatMode { OFF, ALL, ONE }
 
+/** Elemento de la cola; [index] es su posición en el reproductor (para saltar o quitar). */
+data class QueueEntry(
+    val index: Int,
+    val mediaId: String,
+    val title: String,
+    val artist: String,
+    val artworkUri: String?,
+)
+
 data class PlayerUiState(
     val currentTrackId: String? = null,
     val title: String = "",
@@ -19,6 +28,8 @@ data class PlayerUiState(
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
     val error: String? = null,
+    /** Cola en orden de reproducción: el primero es el que suena. */
+    val queue: List<QueueEntry> = emptyList(),
 )
 
 /**
@@ -33,6 +44,12 @@ interface PlaybackController {
     fun playShuffled(tracks: List<Track>)
     /** Escucha online una canción del catálogo antes de descargarla. */
     fun playPreview(id: String, title: String, artist: String?, artworkUrl: String?, streamUrl: String)
+    /** Inserta [tracks] (offline) justo después de la canción actual. */
+    fun playNext(tracks: List<Track>)
+    /** Agrega [tracks] (offline) al final de la cola. */
+    fun addToQueue(tracks: List<Track>)
+    fun skipToQueueItem(index: Int)
+    fun removeFromQueue(index: Int)
     fun togglePlayPause()
     fun next()
     fun previous()

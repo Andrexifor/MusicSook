@@ -2,6 +2,7 @@ package com.andrexifor.musicsook.playback
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -86,7 +87,29 @@ class MediaPlaybackController @Inject constructor(
             hasNext = p.hasNextMediaItem(),
             hasPrevious = p.hasPreviousMediaItem() || p.currentPosition > 3_000,
             error = p.playerError?.message,
+            queue = buildQueue(p),
         )
+    }
+
+    /** Recorre la cola desde la canción actual respetando el orden aleatorio. */
+    private fun buildQueue(p: Player): List<QueueEntry> {
+        val timeline = p.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val out = mutableListOf<QueueEntry>()
+        val seen = HashSet<Int>()
+        var i = p.currentMediaItemIndex
+        while (i != C.INDEX_UNSET && seen.add(i) && out.size < MAX_QUEUE_SHOWN) {
+            val item = p.getMediaItemAt(i)
+            out += QueueEntry(
+                index = i,
+                mediaId = item.mediaId,
+                title = item.mediaMetadata.title?.toString().orEmpty(),
+                artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                artworkUri = item.mediaMetadata.artworkUri?.toString(),
+            )
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
+        }
+        return out
     }
 
     private fun withController(block: (MediaController) -> Unit) {
@@ -139,6 +162,39 @@ class MediaPlaybackController @Inject constructor(
         }
     }
 
+    override fun playNext(tracks: List<Track>) {
+        val items = tracks.filter { it.isOffline }.map { it.toMediaItem() }
+        if (items.isEmpty()) return
+        withController { c ->
+            if (c.mediaItemCount == 0) {
+                c.setMediaItems(items); c.prepare(); c.play()
+            } else {
+                c.addMediaItems(c.currentMediaItemIndex + 1, items)
+            }
+        }
+    }
+
+    override fun addToQueue(tracks: List<Track>) {
+        val items = tracks.filter { it.isOffline }.map { it.toMediaItem() }
+        if (items.isEmpty()) return
+        withController { c ->
+            val wasEmpty = c.mediaItemCount == 0
+            c.addMediaItems(items)
+            if (wasEmpty) { c.prepare(); c.play() }
+        }
+    }
+
+    override fun skipToQueueItem(index: Int) = withController { c ->
+        if (index in 0 until c.mediaItemCount) {
+            c.seekToDefaultPosition(index)
+            c.play()
+        }
+    }
+
+    override fun removeFromQueue(index: Int) = withController { c ->
+        if (index in 0 until c.mediaItemCount && index != c.currentMediaItemIndex) c.removeMediaItem(index)
+    }
+
     override fun togglePlayPause() = withController { c ->
         when {
             c.isPlaying -> c.pause()
@@ -167,5 +223,9 @@ class MediaPlaybackController @Inject constructor(
     override fun toggleShuffle() = withController { c ->
         c.shuffleModeEnabled = !c.shuffleModeEnabled
         scope.launch { preferences.setShuffle(c.shuffleModeEnabled) }
+    }
+
+    private companion object {
+        const val MAX_QUEUE_SHOWN = 300
     }
 }

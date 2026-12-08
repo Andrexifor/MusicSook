@@ -69,5 +69,8 @@ class CollectionViewModel @Inject constructor(
         }
     }
 
+    fun playNext(t: Track) { playback.playNext(listOf(t)); _message.value = UiMessage(queuedMessage(if (t.isOffline) 1 else 0, true)) }
+    fun addToQueue(t: Track) { playback.addToQueue(listOf(t)); _message.value = UiMessage(queuedMessage(if (t.isOffline) 1 else 0, false)) }
+
     fun messageShown() { _message.value = null }
 }

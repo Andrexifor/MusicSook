@@ -1,6 +1,17 @@
 package com.andrexifor.musicsook.feature.player
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import com.andrexifor.musicsook.playback.QueueEntry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -63,6 +74,7 @@ fun PlayerScreen(onClose: () -> Unit, viewModel: PlayerViewModel = hiltViewModel
     val scope = rememberCoroutineScope()
     val dragOffset = remember { Animatable(0f) }
     val closeThreshold = with(LocalDensity.current) { 160.dp.toPx() }
+    var showQueue by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -92,6 +104,9 @@ fun PlayerScreen(onClose: () -> Unit, viewModel: PlayerViewModel = hiltViewModel
                 Modifier.size(width = 36.dp, height = 4.dp)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
             )
+            IconButton(onClick = { showQueue = true }, modifier = Modifier.align(Alignment.CenterEnd), enabled = state.queue.isNotEmpty()) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, "A continuación")
+            }
         }
         Spacer(Modifier.weight(0.5f))
         Artwork(state.artworkUri, 300.dp, Modifier.fillMaxWidth().aspectRatio(1f))
@@ -162,7 +177,63 @@ fun PlayerScreen(onClose: () -> Unit, viewModel: PlayerViewModel = hiltViewModel
                 )
             }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.weight(0.6f))
+        val upNext = state.queue.drop(1)
+        if (upNext.isNotEmpty()) {
+            TextButton(onClick = { showQueue = true }) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("A continuación: ${upNext.first().title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.weight(0.4f))
+    }
+
+    if (showQueue) {
+        QueueSheet(
+            queue = state.queue,
+            onSkip = { viewModel.skipTo(it) },
+            onRemove = { viewModel.removeFromQueue(it) },
+            onDismiss = { showQueue = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueSheet(
+    queue: List<QueueEntry>,
+    onSkip: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            "A continuación",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        LazyColumn(Modifier.fillMaxWidth()) {
+            itemsIndexed(queue, key = { _, e -> e.index }) { pos, entry ->
+                val current = pos == 0
+                ListItem(
+                    modifier = Modifier.clickable(enabled = !current) { onSkip(entry.index) }.animateItem(),
+                    leadingContent = { Artwork(entry.artworkUri, 44.dp) },
+                    overlineContent = if (current) ({ Text("Sonando ahora") }) else null,
+                    supportingContent = { Text(entry.artist.ifBlank { "Artista desconocido" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingContent = if (current) null else ({
+                        IconButton(onClick = { onRemove(entry.index) }) { Icon(Icons.Filled.Close, "Quitar de la cola") }
+                    }),
+                ) {
+                    Text(
+                        entry.title,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
     }
 }
 

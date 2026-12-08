@@ -51,6 +51,8 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun shuffle() = playback.playShuffled(tracks.value)
+    fun playNext(t: Track) = playback.playNext(listOf(t))
+    fun addToQueue(t: Track) = playback.addToQueue(listOf(t))
 
     fun remove(track: Track) {
         viewModelScope.launch {

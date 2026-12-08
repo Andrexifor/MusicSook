@@ -16,4 +16,6 @@ class PlayerViewModel @Inject constructor(
     fun seekTo(ms: Long) = controller.seekTo(ms)
     fun cycleRepeat() = controller.cycleRepeatMode()
     fun toggleShuffle() = controller.toggleShuffle()
+    fun skipTo(index: Int) = controller.skipToQueueItem(index)
+    fun removeFromQueue(index: Int) = controller.removeFromQueue(index)
 }

@@ -137,6 +137,20 @@ class LibraryViewModel @Inject constructor(
     fun selectAll() { _selection.value = tracks.value.map { it.id }.toSet() }
     fun clearSelection() { _selection.value = emptySet() }
 
+    fun playNext(tracks: List<Track>) {
+        playback.playNext(tracks)
+        _message.value = UiMessage(queuedMessage(tracks.count { it.isOffline }, next = true))
+        clearSelection()
+    }
+
+    fun addToQueue(tracks: List<Track>) {
+        playback.addToQueue(tracks)
+        _message.value = UiMessage(queuedMessage(tracks.count { it.isOffline }, next = false))
+        clearSelection()
+    }
+
+    fun selectedTracks(): List<Track> = tracks.value.filter { it.id in _selection.value }
+
     fun playSelection() {
         val selected = tracks.value.filter { it.id in _selection.value }
         if (selected.isNotEmpty()) playback.playQueue(selected, 0)
@@ -174,4 +188,12 @@ internal fun addedMessage(added: Int, requested: Int, playlistName: String): Str
     added == 0 -> "Ya estaban todas en $playlistName"
     added == 1 -> "1 canción agregada a $playlistName"
     else -> "$added canciones agregadas a $playlistName"
+}
+
+internal fun queuedMessage(count: Int, next: Boolean): String = when {
+    count == 0 -> "Solo se pueden encolar canciones guardadas en el teléfono"
+    next && count == 1 -> "Sonará a continuación"
+    next -> "$count canciones sonarán a continuación"
+    count == 1 -> "Agregada a la cola"
+    else -> "$count canciones agregadas a la cola"
 }

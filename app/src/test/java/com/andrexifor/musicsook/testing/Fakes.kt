@@ -14,6 +14,12 @@ class FakePlaybackController : PlaybackController {
     var shuffledQueue: List<Track>? = null
     override fun playShuffled(tracks: List<Track>) { shuffledQueue = tracks }
     override fun playPreview(id: String, title: String, artist: String?, artworkUrl: String?, streamUrl: String) {}
+    val queued = mutableListOf<Track>()
+    var nextUp: List<Track>? = null
+    override fun playNext(tracks: List<Track>) { nextUp = tracks }
+    override fun addToQueue(tracks: List<Track>) { queued += tracks }
+    override fun skipToQueueItem(index: Int) {}
+    override fun removeFromQueue(index: Int) {}
     override fun togglePlayPause() { toggles++ }
     override fun next() {}
     override fun previous() {}

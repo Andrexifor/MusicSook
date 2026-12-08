@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
@@ -183,6 +184,7 @@ fun LibraryScreen(
                             onSelectAll = viewModel::selectAll,
                             onAddToPlaylist = { addingTrackIds = selection.toList() },
                             onPlay = { requestNotifications(); viewModel.playSelection() },
+                            onQueue = { viewModel.addToQueue(viewModel.selectedTracks()) },
                         )
                     } else {
                         SearchRow(
@@ -237,6 +239,10 @@ fun LibraryScreen(
                                                 },
                                                 onLongClick = { viewModel.toggleSelection(track.id) },
                                                 actions = buildList {
+                                                    if (track.isOffline) {
+                                                        add(TrackAction("Reproducir a continuación") { viewModel.playNext(listOf(track)) })
+                                                        add(TrackAction("Agregar a la cola") { viewModel.addToQueue(listOf(track)) })
+                                                    }
                                                     add(TrackAction("Agregar a playlist") { addingTrackIds = listOf(track.id) })
                                                     track.artists.firstOrNull()?.let { add(TrackAction("Ver artista") { onOpenGroup(GroupKind.ARTIST, track.artistLine) }) }
                                                     track.album?.let { add(TrackAction("Ver álbum") { onOpenGroup(GroupKind.ALBUM, it) }) }
@@ -275,6 +281,7 @@ private fun SelectionBar(
     onSelectAll: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onPlay: () -> Unit,
+    onQueue: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
@@ -288,6 +295,7 @@ private fun SelectionBar(
         )
         IconButton(onClick = onSelectAll) { Icon(Icons.Filled.SelectAll, "Seleccionar todas") }
         IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, "Reproducir selección") }
+        IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Agregar selección a la cola") }
         FilledTonalButton(onClick = onAddToPlaylist) {
             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))

@@ -41,6 +41,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -81,6 +83,7 @@ fun PlaylistDetailScreen(
     val removed by viewModel.removed.collectAsStateWithLifecycle()
     val requestNotifications = rememberNotificationPermissionRequester()
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     // Orden local mientras se arrastra; se guarda al soltar.
     var order by remember(tracks) { mutableStateOf(tracks) }
     val listState = rememberLazyListState()
@@ -140,6 +143,14 @@ fun PlaylistDetailScreen(
                                 isCurrent = track.id == player.currentTrackId,
                                 onClick = { requestNotifications(); viewModel.play(track) },
                                 actions = buildList {
+                                    if (track.isOffline) {
+                                        add(TrackAction("Reproducir a continuación") {
+                                            viewModel.playNext(track); scope.launch { snackbar.showSnackbar("Sonará a continuación") }
+                                        })
+                                        add(TrackAction("Agregar a la cola") {
+                                            viewModel.addToQueue(track); scope.launch { snackbar.showSnackbar("Agregada a la cola") }
+                                        })
+                                    }
                                     // Alternativa accesible al arrastre.
                                     if (index > 0) add(TrackAction("Mover arriba") { viewModel.move(index, index - 1) })
                                     if (index < order.lastIndex) add(TrackAction("Mover abajo") { viewModel.move(index, index + 1) })

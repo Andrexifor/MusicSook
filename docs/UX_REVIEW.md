@@ -48,5 +48,4 @@
 | Reproductor que se abre desde abajo y se cierra deslizando | ✅ |
 | Cola "A continuación" en el reproductor | ⏳ |
 | Hoja de acciones (reproducir siguiente, agregar a la cola) | ⏳ |
-
 | Íconos de estado solo cuando aportan (descargada, solo online, no disponible) | ✅ |

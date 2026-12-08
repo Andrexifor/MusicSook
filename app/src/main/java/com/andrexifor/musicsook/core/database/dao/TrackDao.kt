@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TrackDao {
     @Transaction
-    @Query("SELECT * FROM track ORDER BY title COLLATE NOCASE")
+    // Las canciones importadas de Spotify solo viven en sus playlists hasta que tengan audio (Fase 4).
+    @Query("SELECT * FROM track WHERE origin != 'SPOTIFY' ORDER BY title COLLATE NOCASE")
     fun observeAll(): Flow<List<TrackWithDetails>>
 
     @Transaction

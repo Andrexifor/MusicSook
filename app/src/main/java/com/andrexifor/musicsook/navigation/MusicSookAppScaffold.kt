@@ -36,8 +36,11 @@ import com.andrexifor.musicsook.feature.settings.SettingsScreen
 import com.andrexifor.musicsook.feature.spotify.SpotifyScreen
 
 @Composable
-fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
+fun MusicSookAppScaffold(openSpotifyRequest: Int = 0, playerViewModel: PlayerViewModel = hiltViewModel()) {
     val navController = rememberNavController()
+    androidx.compose.runtime.LaunchedEffect(openSpotifyRequest) {
+        if (openSpotifyRequest > 0) navController.navigate(SpotifyRoute) { launchSingleTop = true }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
@@ -95,7 +98,10 @@ fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
                 )
             }
             composable<PlaylistsRoute> {
-                PlaylistsScreen(onOpen = { navController.navigate(PlaylistDetailRoute(it)) })
+                PlaylistsScreen(
+                    onOpen = { navController.navigate(PlaylistDetailRoute(it)) },
+                    onOpenSpotify = { navController.navigate(SpotifyRoute) },
+                )
             }
             composable<PlaylistDetailRoute> {
                 PlaylistDetailScreen(
@@ -110,8 +116,13 @@ fun MusicSookAppScaffold(playerViewModel: PlayerViewModel = hiltViewModel()) {
                 )
             }
             composable<DownloadRoute> { DownloadScreen() }
-            composable<SpotifyRoute> { SpotifyScreen() }
-            composable<SettingsRoute> { SettingsScreen() }
+            composable<SpotifyRoute> {
+                SpotifyScreen(
+                    onBack = navController::popBackStack,
+                    onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) },
+                )
+            }
+            composable<SettingsRoute> { SettingsScreen(onOpenSpotify = { navController.navigate(SpotifyRoute) }) }
             composable<PlayerRoute>(
                 enterTransition = { slideInVertically(tween(300)) { it } },
                 exitTransition = { slideOutVertically(tween(250)) { it } },

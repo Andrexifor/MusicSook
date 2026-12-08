@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +53,7 @@ import com.andrexifor.musicsook.core.model.ThemeMode
 import com.andrexifor.musicsook.data.catalog.DownloadQuality
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onOpenSpotify: () -> Unit = {}, viewModel: SettingsViewModel = hiltViewModel()) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val scan by viewModel.scanState.collectAsStateWithLifecycle()
     val count by viewModel.songCount.collectAsStateWithLifecycle()
@@ -193,6 +194,15 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 ) { Text("$gb GB") }
             }
         }
+
+        HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
+        SectionTitle("Cuentas")
+        ListItem(
+            colors = noTonal,
+            modifier = Modifier.clickable(onClick = onOpenSpotify),
+            leadingContent = { Icon(Icons.Filled.Link, null) },
+            supportingContent = { Text("Importa tus playlists (solo lectura)") },
+        ) { Text("Spotify") }
 
         HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
         SectionTitle("Acerca de")

@@ -42,6 +42,15 @@ interface PlaylistDao {
     @Insert
     suspend fun insertPlaylist(playlist: PlaylistEntity)
 
+    @Query("SELECT * FROM playlist WHERE spotifyId = :spotifyId LIMIT 1")
+    suspend fun findBySpotifyId(spotifyId: String): PlaylistEntity?
+
+    @Query("SELECT spotifyId, id FROM playlist WHERE spotifyId IS NOT NULL")
+    fun observeSpotifyLinks(): Flow<List<SpotifyLink>>
+
+    @Query("UPDATE playlist SET name = :name, snapshotId = :snapshotId, artworkUrl = :artworkUrl WHERE id = :id")
+    suspend fun updateSpotifyMeta(id: String, name: String, snapshotId: String?, artworkUrl: String?)
+
     @Query("UPDATE playlist SET name = :name WHERE id = :id")
     suspend fun rename(id: String, name: String)
 
@@ -105,3 +114,6 @@ data class PlaylistSummary(
     val totalDurationMs: Long,
     val coverUrl: String?,
 )
+
+/** Playlist local creada al importar una de Spotify. */
+data class SpotifyLink(val spotifyId: String, val id: String)

@@ -210,6 +210,18 @@ object YouTubeParsers {
         return null
     }
 
+    /**
+     * Id de una playlist en un enlace de YouTube o YouTube Music: "youtube.com/playlist?list=PL…",
+     * "youtube.com/watch?v=…&list=PL…", "youtu.be/…?list=…". También acepta el id solo ("PL…", "OLAK5uy_…").
+     */
+    fun extractYouTubePlaylistId(input: String): String? {
+        val trimmed = input.trim()
+        if (Regex("""(?i)(youtube\.com|youtu\.be)/""").containsMatchIn(trimmed)) {
+            return Regex("""[?&]list=([a-zA-Z0-9_-]{10,})""").find(trimmed)?.groupValues?.get(1)
+        }
+        return Regex("""^((?:PL|OLAK5uy_|UU|FL|RD)[a-zA-Z0-9_-]{10,})$""").find(trimmed)?.groupValues?.get(1)
+    }
+
     fun bestThumbnail(t: JsonObject?): String? =
         listOf("high", "medium", "default").firstNotNullOfOrNull { (t?.get(it) as? JsonObject)?.s("url") }
 

@@ -43,7 +43,8 @@ class DownloadWorker @AssistedInject constructor(
         var target = File(dir, "$trackId.$extension")
         try {
             // Las URLs de YouTube caducan (~6 h) y pueden dar 403: en cada reintento se pide una nueva.
-            if (youtubeId != null && runAttemptCount > 0) {
+            // Sin URL (canciones de una playlist encoladas de golpe) se obtiene aquí la primera vez.
+            if (youtubeId != null && (runAttemptCount > 0 || url.isBlank())) {
                 val fresh = youTubeResolver.resolve(youtubeId)
                 url = fresh.url
                 userAgent = fresh.userAgent

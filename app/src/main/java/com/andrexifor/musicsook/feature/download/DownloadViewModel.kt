@@ -17,12 +17,15 @@ import com.andrexifor.musicsook.data.spotify.SpotifyTrack
 import com.andrexifor.musicsook.data.youtube.YouTubeItem
 import com.andrexifor.musicsook.data.youtube.YouTubeParsers
 import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
+import com.andrexifor.musicsook.data.youtube.YouTubePlaylist
+import com.andrexifor.musicsook.data.youtube.YouTubePlaylistSummary
 import com.andrexifor.musicsook.data.youtube.YouTubeRepository
 import com.andrexifor.musicsook.data.youtube.YouTubeVideo
 import com.andrexifor.musicsook.playback.PlaybackController
 import com.andrexifor.musicsook.playback.PlayerUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +43,19 @@ data class YouTubeUiState(
     val searchedQuery: String? = null,
     val results: List<YouTubeVideo> = emptyList(),
     val error: String? = null,
+    /** Playlists que coinciden con la búsqueda de texto. */
+    val playlists: List<YouTubePlaylistSummary> = emptyList(),
+)
+
+/** Playlist de YouTube abierta en Descargar (por enlace o desde la búsqueda). */
+data class PlaylistUiState(
+    val id: String,
+    val title: String,
+    val loading: Boolean = true,
+    val playlist: YouTubePlaylist? = null,
+    val error: String? = null,
+    /** Encolando todas sus canciones. */
+    val enqueuing: Boolean = false,
 )
 
 data class SpotifyUiState(
@@ -105,6 +121,74 @@ class DownloadViewModel @Inject constructor(
 
     fun playYouTube(index: Int) {
         youtubePlayer.play(_yt.value.results.map(YouTubeItem::from), index)
+    }
+
+    // ---------- Playlists de YouTube ----------
+
+    private val _playlist = MutableStateFlow<PlaylistUiState?>(null)
+    val playlist: StateFlow<PlaylistUiState?> = _playlist.asStateFlow()
+    private var playlistJob: Job? = null
+
+    fun openPlaylist(id: String, title: String = "Playlist de YouTube") {
+        playlistJob?.cancel()
+        _playlist.value = PlaylistUiState(id = id, title = title)
+        playlistJob = viewModelScope.launch {
+            _playlist.value = try {
+                val pl = youtube.getPlaylist(id)
+                PlaylistUiState(id = id, title = pl.title.ifBlank { title }, loading = false, playlist = pl)
+            } catch (e: Exception) {
+                PlaylistUiState(id = id, title = title, loading = false, error = e.message ?: "No se pudo abrir la playlist")
+            }
+        }
+    }
+
+    fun closePlaylist() {
+        playlistJob?.cancel()
+        _playlist.value = null
+    }
+
+    fun retryPlaylist() {
+        _playlist.value?.let { openPlaylist(it.id, it.title) }
+    }
+
+    fun playPlaylist(index: Int) {
+        val videos = _playlist.value?.playlist?.videos ?: return
+        youtubePlayer.play(videos.map(YouTubeItem::from), index)
+    }
+
+    /**
+     * Encola todas las canciones de la playlist que aún no estén descargadas ni en cola.
+     * La URL del audio de cada una la obtiene el worker cuando le toca, así que esto es instantáneo.
+     */
+    fun downloadAllFromPlaylist() {
+        val current = _playlist.value ?: return
+        val videos = current.playlist?.videos ?: return
+        if (current.enqueuing) return
+        _playlist.value = current.copy(enqueuing = true)
+        viewModelScope.launch {
+            var started = 0
+            var skipped = 0
+            var noSpace: Int? = null
+            for (video in videos) {
+                val state = statuses.value[video.id]?.state
+                if (state == DownloadState.COMPLETED || state == DownloadState.QUEUED || state == DownloadState.RUNNING) {
+                    skipped++
+                    continue
+                }
+                when (val r = runCatching { downloads.enqueueYouTube(video, stream = null) }.getOrNull()) {
+                    EnqueueResult.Started -> started++
+                    EnqueueResult.AlreadyDownloaded, EnqueueResult.InProgress -> skipped++
+                    is EnqueueResult.NotEnoughSpace -> { noSpace = r.limitGb; break }
+                    null -> Unit
+                }
+            }
+            _playlist.update { it?.copy(enqueuing = false) }
+            _message.value = buildString {
+                append(if (started > 0) "Descargando $started canciones" else "No hay canciones nuevas para descargar")
+                if (skipped > 0) append(" · $skipped ya estaban")
+                noSpace?.let { append(" · alcanzaste el límite de $it GB") }
+            }
+        }
     }
 
     fun addToPlaylist(video: YouTubeVideo, playlist: Playlist) {
@@ -204,6 +288,7 @@ class DownloadViewModel @Inject constructor(
     fun search() {
         val q = _query.value.trim()
         if (q.length < 2) return
+        if (YouTubeParsers.extractYouTubePlaylistId(q) == null) closePlaylist()
 
         // Detectar enlace de Spotify
         val spotifyTrackId = SpotifyRepository.extractSpotifyTrackId(q)
@@ -219,6 +304,14 @@ class DownloadViewModel @Inject constructor(
                     _spotify.value = SpotifyUiState(searchedQuery = q, error = "No se encontró la canción de Spotify con ese enlace")
                 }
             }
+            return
+        }
+
+        // Enlace de playlist de YouTube (también "watch?v=…&list=…": se abre la lista completa)
+        val youtubePlaylistId = YouTubeParsers.extractYouTubePlaylistId(q)
+        if (youtubePlaylistId != null) {
+            _mode.value = SearchMode.FREE
+            openPlaylist(youtubePlaylistId)
             return
         }
 
@@ -246,10 +339,11 @@ class DownloadViewModel @Inject constructor(
             _state.value = _state.value.copy(searching = true)
             _yt.value = _yt.value.copy(searching = true, error = null)
             val quality = preferences.preferences.first().downloadQuality
+            val playlistsAsync = async { runCatching { youtube.searchPlaylists(q) }.getOrDefault(emptyList()) }
             val result = catalog.search(q, quality)
             val ytResult = runCatching { youtube.search(q) }.getOrDefault(emptyList())
             freeQuery = q
-            _yt.value = YouTubeUiState(searchedQuery = q, results = ytResult)
+            _yt.value = YouTubeUiState(searchedQuery = q, results = ytResult, playlists = playlistsAsync.await())
             _state.value = DownloadUiState(
                 searching = false, searched = true,
                 results = result.tracks, failedSources = result.failedSources,
@@ -292,6 +386,8 @@ class DownloadViewModel @Inject constructor(
     }
 
     fun messageShown() { _message.value = null }
+
+    fun showMessage(text: String) { _message.value = text }
 
     companion object {
         fun previewId(track: CatalogTrack) = "preview:${track.key}"

@@ -229,6 +229,12 @@ class YouTubeRepository @Inject constructor(
         return true
     }
 
+    suspend fun getPlaylist(playlistId: String, maxVideos: Int = MAX_PLAYLIST_VIDEOS): YouTubePlaylist =
+        withContext(io) { streamResolver.fetchPlaylist(playlistId, maxVideos) }
+
+    suspend fun searchPlaylists(query: String, max: Int = 6): List<YouTubePlaylistSummary> =
+        withContext(io) { streamResolver.searchPlaylists(query, max) }
+
     /** URL del audio + User-Agent con el que hay que bajarla. NewPipeExtractor primero; luego los respaldos. */
     suspend fun fetchAudioStream(videoId: String): ResolvedStream = withContext(io) {
         val newPipe = runCatching { streamResolver.resolve(videoId) }
@@ -377,13 +383,15 @@ class YouTubeRepository @Inject constructor(
         parsed ?: throw IOException("Respuesta inválida de YouTube")
     }
 
-    private companion object {
-        const val ANDROID_USER_AGENT = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
-        const val ANDROID_VR_USER_AGENT = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-        const val IOS_USER_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
+    companion object {
+        /** Máximo de canciones que se cargan de una playlist (las muy largas se cortan). */
+        const val MAX_PLAYLIST_VIDEOS = 300
+        private const val ANDROID_USER_AGENT = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+        private const val ANDROID_VR_USER_AGENT = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        private const val IOS_USER_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
 
         @Suppress("DEPRECATION")
-        fun signingSha1(context: Context): String? = runCatching {
+        private fun signingSha1(context: Context): String? = runCatching {
             val pm = context.packageManager
             val sig = if (Build.VERSION.SDK_INT >= 28) {
                 pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)

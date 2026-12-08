@@ -1,5 +1,19 @@
 package com.andrexifor.musicsook.feature.download
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.Button
+import com.andrexifor.musicsook.data.youtube.YouTubePlaylistSummary
+import java.util.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +104,30 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
     val snackbar = remember { SnackbarHostState() }
     val focus = LocalFocusManager.current
     var showFilterInfo by remember { mutableStateOf(false) }
+    val playlistState by viewModel.playlist.collectAsStateWithLifecycle()
+    BackHandler(enabled = playlistState != null) { viewModel.closePlaylist() }
+
+    // Búsqueda por voz con el reconocedor de Android (no necesita permiso de micrófono: lo pide el sistema).
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) {
+            viewModel.onQueryChange(spoken)
+            focus.clearFocus()
+            viewModel.search()
+        }
+    }
+    val startVoiceSearch = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el nombre de la canción o del artista")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        try {
+            voiceLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.showMessage("Este teléfono no tiene reconocimiento de voz (instala o activa la app de Google)")
+        }
+    }
 
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
@@ -120,7 +158,10 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                 placeholder = { Text(if (mode == SearchMode.FREE) "Buscar o pegar enlace de YouTube" else "Buscar o pegar enlace de Spotify") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Clear, "Borrar") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (query.isNotEmpty()) IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Clear, "Borrar") }
+                        IconButton(onClick = startVoiceSearch) { Icon(Icons.Filled.Mic, "Buscar por voz") }
+                    }
                 },
                 singleLine = true,
                 shape = MaterialTheme.shapes.extraLarge,
@@ -145,9 +186,11 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                     Icon(Icons.Outlined.Info, "¿Cómo funciona?", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            when (mode) {
-                SearchMode.FREE -> FreeResults(viewModel, state, yt, query)
-                SearchMode.SPOTIFY -> SpotifyResults(viewModel, spotifyState, query)
+            val openPlaylist = playlistState
+            when {
+                mode == SearchMode.FREE && openPlaylist != null -> PlaylistView(viewModel, openPlaylist)
+                mode == SearchMode.FREE -> FreeResults(viewModel, state, yt, query)
+                else -> SpotifyResults(viewModel, spotifyState, query)
             }
         }
     }
@@ -160,6 +203,8 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                 Text(
                     if (mode == SearchMode.FREE) {
                         "En esta sección puedes buscar canciones o pegar directamente un enlace de YouTube (https://youtu.be/... o https://youtube.com/watch?v=...).\n\n" +
+                            "• También puedes pegar el enlace de una playlist (…?list=…) o elegir una de la búsqueda, y descargarla completa.\n" +
+                            "• Toca el micrófono para decir el nombre de la canción o del artista.\n" +
                             "• Presiona el botón de descarga para guardar la canción en tu teléfono.\n" +
                             "• Al descargarla, la canción queda disponible en tu Biblioteca para escucharla sin internet."
                     } else {
@@ -197,7 +242,8 @@ private fun FreeResults(
                 message = "Busca artistas o canciones en el catálogo libre y YouTube. " +
                     "Lo que descargues se guarda en la app y suena sin internet.",
             )
-            state.searched && state.results.isEmpty() && yt.results.isEmpty() && !state.searching && !yt.searching -> EmptyState(
+            state.searched && state.results.isEmpty() && yt.results.isEmpty() && yt.playlists.isEmpty() &&
+                !state.searching && !yt.searching -> EmptyState(
                 icon = Icons.Filled.SearchOff,
                 message = "No encontramos resultados para \"$query\". Prueba buscando en Spotify.",
                 actionLabel = "Buscar en Spotify",
@@ -227,6 +273,19 @@ private fun FreeResults(
                             onDownload = { viewModel.downloadYouTube(video) },
                             onCancelDownload = { st -> viewModel.cancelYouTube(st) },
                         )
+                    }
+                }
+                if (yt.playlists.isNotEmpty()) {
+                    item(key = "playlists-header") {
+                        Text(
+                            "Playlists",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(yt.playlists, key = { "pl-" + it.id }) { pl ->
+                        PlaylistSummaryRow(pl, onClick = { viewModel.openPlaylist(pl.id, pl.title) })
                     }
                 }
             }
@@ -429,4 +488,128 @@ private fun SupportingWithStatus(details: String, status: DownloadStatus?, maxLi
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+@Composable
+private fun PlaylistSummaryRow(playlist: YouTubePlaylistSummary, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = {
+            Box {
+                AsyncImage(
+                    model = playlist.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 80.dp, height = 45.dp).clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.PlaylistPlay, null,
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp).size(18.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)),
+                )
+            }
+        },
+        supportingContent = {
+            Text(
+                listOfNotNull(
+                    playlist.uploader.ifBlank { null },
+                    playlist.videoCount.takeIf { it >= 0 }?.let { "$it canciones" },
+                ).joinToString(" · "),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Abrir playlist") },
+    ) { Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+}
+
+/** Playlist abierta: cabecera con "Descargar todas" y sus canciones (cada una se puede bajar suelta). */
+@Composable
+private fun PlaylistView(viewModel: DownloadViewModel, ui: PlaylistUiState) {
+    val statuses by viewModel.statuses.collectAsStateWithLifecycle()
+    val extractingYouTubeIds by viewModel.extractingYouTubeIds.collectAsStateWithLifecycle()
+    val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+    var adding by remember { mutableStateOf<YouTubeVideo?>(null) }
+    val pl = ui.playlist
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = viewModel::closePlaylist) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver a los resultados") }
+            Column(Modifier.weight(1f)) {
+                Text(ui.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (pl != null) {
+                    val done = pl.videos.count { statuses[it.id]?.state == DownloadState.COMPLETED }
+                    Text(
+                        listOfNotNull(
+                            pl.uploader.ifBlank { null },
+                            "${pl.videos.size} canciones" + if (pl.truncated) " (se muestran las primeras)" else "",
+                            if (done > 0) "$done descargadas" else null,
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        when {
+            ui.loading -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Leyendo la playlist…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ui.error != null -> EmptyState(
+                icon = Icons.Filled.ErrorOutline,
+                title = "No se pudo abrir la playlist",
+                message = ui.error + "\n\nRevisa que la playlist sea pública o no esté vacía.",
+                actionLabel = "Reintentar",
+                onAction = viewModel::retryPlaylist,
+            )
+            pl != null && pl.videos.isEmpty() -> EmptyState(
+                icon = Icons.Filled.SearchOff,
+                message = "Esta playlist no tiene canciones que se puedan descargar.",
+            )
+            pl != null -> {
+                val pending = pl.videos.count {
+                    val st = statuses[it.id]?.state
+                    st != DownloadState.COMPLETED && st != DownloadState.QUEUED && st != DownloadState.RUNNING
+                }
+                Button(
+                    onClick = viewModel::downloadAllFromPlaylist,
+                    enabled = pending > 0 && !ui.enqueuing,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    if (ui.enqueuing) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Icon(Icons.Filled.Download, null, Modifier.size(18.dp))
+                    }
+                    Text(
+                        if (pending > 0) "Descargar todas ($pending)" else "Todas descargadas",
+                        Modifier.padding(start = 8.dp),
+                    )
+                }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(pl.videos, key = { _, v -> v.id }) { i, video ->
+                        YouTubeRow(
+                            video = video,
+                            status = statuses[video.id],
+                            isExtracting = video.id in extractingYouTubeIds,
+                            onPlay = { viewModel.playPlaylist(i) },
+                            onAddToPlaylist = { adding = video },
+                            onDownload = { viewModel.downloadYouTube(video) },
+                            onCancelDownload = { st -> viewModel.cancelYouTube(st) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    adding?.let { video ->
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onPick = { viewModel.addToPlaylist(video, it); adding = null },
+            onCreateAndAdd = { viewModel.createPlaylistAndAdd(video, it); adding = null },
+            onDismiss = { adding = null },
+        )
+    }
 }

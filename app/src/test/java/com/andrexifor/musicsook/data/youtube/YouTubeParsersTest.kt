@@ -90,4 +90,19 @@ class YouTubeParsersTest {
         )
         assertEquals("https://audio/140", YouTubeParsers.parseInnertubePlayerAudioUrl(payload))
     }
+
+    @Test fun extractsPlaylistIdFromLinks() {
+        val id = "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
+        assertEquals(id, YouTubeParsers.extractYouTubePlaylistId("https://www.youtube.com/playlist?list=$id"))
+        assertEquals(id, YouTubeParsers.extractYouTubePlaylistId("https://youtube.com/watch?v=dQw4w9WgXcQ&list=$id&index=3"))
+        assertEquals(id, YouTubeParsers.extractYouTubePlaylistId("https://music.youtube.com/playlist?list=$id&si=abc"))
+        assertEquals(id, YouTubeParsers.extractYouTubePlaylistId("https://youtu.be/dQw4w9WgXcQ?list=$id"))
+        assertEquals(id, YouTubeParsers.extractYouTubePlaylistId(id))
+    }
+
+    @Test fun plainVideoLinksAndTextAreNotPlaylists() {
+        assertNull(YouTubeParsers.extractYouTubePlaylistId("https://youtu.be/dQw4w9WgXcQ"))
+        assertNull(YouTubeParsers.extractYouTubePlaylistId("soda stereo playlist"))
+        assertNull(YouTubeParsers.extractYouTubePlaylistId("Playlist de rock"))
+    }
 }

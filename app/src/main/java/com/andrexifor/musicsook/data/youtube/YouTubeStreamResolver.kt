@@ -50,6 +50,26 @@ class YouTubeStreamResolver @Inject constructor(private val http: OkHttpClient) 
         }
     }
 
+    /** Videos de una playlist (hasta [maxVideos]). Bloqueante: llamar desde un hilo de IO. */
+    fun fetchPlaylist(playlistId: String, maxVideos: Int): YouTubePlaylist {
+        ensureInit()
+        return wrap("la playlist") { NewPipePlaylists.fetch(playlistId, maxVideos) }
+    }
+
+    /** Playlists que coinciden con una búsqueda de texto. Bloqueante. */
+    fun searchPlaylists(query: String, max: Int): List<YouTubePlaylistSummary> {
+        ensureInit()
+        return wrap("las playlists") { NewPipePlaylists.search(query, max) }
+    }
+
+    private inline fun <T> wrap(what: String, block: () -> T): T = try {
+        block()
+    } catch (e: IOException) {
+        throw e
+    } catch (e: Exception) {
+        throw IOException("No se pudo leer $what de YouTube: ${e.message}", e)
+    }
+
     /** Bloqueante: llamar desde un hilo de IO. */
     fun resolve(videoId: String): ResolvedStream {
         ensureInit()

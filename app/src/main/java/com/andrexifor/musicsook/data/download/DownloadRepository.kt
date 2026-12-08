@@ -165,7 +165,11 @@ class DownloadRepository @Inject constructor(
         EnqueueResult.Started
     }
 
-    suspend fun enqueueYouTube(video: YouTubeVideo, stream: ResolvedStream): EnqueueResult = withContext(io) {
+    /**
+     * Encola un video de YouTube. Con [stream] = null la URL del audio la obtiene el worker cuando le toca
+     * (así una playlist entera entra a la cola al instante).
+     */
+    suspend fun enqueueYouTube(video: YouTubeVideo, stream: ResolvedStream?): EnqueueResult = withContext(io) {
         val prefs = preferences.preferences.first()
         val existingId = trackDao.findId(Origin.YOUTUBE, video.id)
         val existingFile = existingId?.let { localFileDao.get(it) }
@@ -186,7 +190,8 @@ class DownloadRepository @Inject constructor(
         }
 
         val trackId = existingId ?: UUID.randomUUID().toString()
-        val file = File(musicDir, "$trackId.${stream.extension}")
+        val extension = stream?.extension ?: "m4a"
+        val file = File(musicDir, "$trackId.$extension")
         db.withTransaction {
             if (existingId == null) {
                 trackDao.insert(
@@ -219,10 +224,10 @@ class DownloadRepository @Inject constructor(
             .setInputData(
                 workDataOf(
                     DownloadWorker.KEY_TRACK_ID to trackId,
-                    DownloadWorker.KEY_URL to stream.url,
-                    DownloadWorker.KEY_USER_AGENT to stream.userAgent,
+                    DownloadWorker.KEY_URL to stream?.url.orEmpty(),
+                    DownloadWorker.KEY_USER_AGENT to stream?.userAgent,
                     DownloadWorker.KEY_YOUTUBE_ID to video.id,
-                    DownloadWorker.KEY_EXTENSION to stream.extension,
+                    DownloadWorker.KEY_EXTENSION to extension,
                     DownloadWorker.KEY_ARTWORK to video.thumbnailUrl,
                 ),
             )

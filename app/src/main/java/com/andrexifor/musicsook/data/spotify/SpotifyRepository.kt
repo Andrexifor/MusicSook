@@ -85,13 +85,42 @@ class SpotifyRepository @Inject constructor(
      */
     suspend fun import(playlist: SpotifyPlaylist): ImportResult {
         val remote = api.playlistTracks(playlist.id)
+        return save(
+            key = playlist.id, name = playlist.name, tracks = remote, origin = PlaylistOrigin.SPOTIFY,
+            snapshotId = playlist.snapshotId, artwork = playlist.imageUrl,
+        )
+    }
+
+    /** Importa playlists leídas de la exportación de datos de Spotify o de texto pegado (sin API ni Premium). */
+    suspend fun importFromFile(playlist: ImportedPlaylist): ImportResult = save(
+        key = playlist.key.takeUnless { it.startsWith("text:") },
+        name = playlist.name,
+        tracks = playlist.tracks,
+        origin = if (playlist.key.startsWith("text:")) PlaylistOrigin.LOCAL else PlaylistOrigin.SPOTIFY,
+        snapshotId = null,
+        artwork = null,
+    )
+
+    /**
+     * Crea o actualiza la playlist local. Cada canción se enlaza a la del teléfono si existe
+     * (suena sin internet); si no, queda como canción solo con datos, pendiente de audio (Fase 4).
+     * [key] identifica la playlist de origen para actualizarla al reimportar (null = siempre nueva).
+     */
+    private suspend fun save(
+        key: String?,
+        name: String,
+        tracks: List<SpotifyTrack>,
+        origin: PlaylistOrigin,
+        snapshotId: String?,
+        artwork: String?,
+    ): ImportResult {
         val candidates = trackDao.getByOrigin(Origin.LOCAL).map {
             val t = it.track
             SpotifyMatcher.Candidate(t.id, t.title, t.artists.joinToString(", "), t.durationMs)
         }
         return db.withTransaction {
             var onDevice = 0
-            val ids = remote.map { sp ->
+            val ids = tracks.map { sp ->
                 val local = SpotifyMatcher.find(sp, candidates)
                 if (local != null) {
                     onDevice++
@@ -109,21 +138,19 @@ class SpotifyRepository @Inject constructor(
                 }
             }.distinct()
 
-            val artwork = playlist.imageUrl ?: remote.firstNotNullOfOrNull { it.artworkUrl }
-            val existing = playlistDao.findBySpotifyId(playlist.id)
+            val cover = artwork ?: tracks.firstNotNullOfOrNull { it.artworkUrl }
+            val existing = key?.let { playlistDao.findBySpotifyId(it) }
             val playlistId = if (existing != null) {
-                playlistDao.updateSpotifyMeta(existing.id, playlist.name, playlist.snapshotId, artwork)
+                playlistDao.updateSpotifyMeta(existing.id, name, snapshotId, cover ?: existing.artworkUrl)
                 existing.id
             } else {
                 UUID.randomUUID().toString().also {
-                    playlistDao.insertPlaylist(
-                        PlaylistEntity(it, playlist.name, PlaylistOrigin.SPOTIFY, playlist.id, playlist.snapshotId, artwork),
-                    )
+                    playlistDao.insertPlaylist(PlaylistEntity(it, name, origin, key, snapshotId, cover))
                 }
             }
             playlistDao.clearEntries(playlistId)
             playlistDao.insertEntries(ids.mapIndexed { i, id -> PlaylistTrackEntity(playlistId, id, i) })
-            ImportResult(playlistId, playlist.name, ids.size, onDevice)
+            ImportResult(playlistId, name, ids.size, onDevice)
         }
     }
 }

@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import com.andrexifor.musicsook.feature.player.formatTime
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.outlined.Info
@@ -90,6 +92,7 @@ import com.andrexifor.musicsook.core.designsystem.component.EmptyState
 import com.andrexifor.musicsook.core.designsystem.component.TrackAction
 import com.andrexifor.musicsook.core.designsystem.component.TrackRow
 import com.andrexifor.musicsook.core.model.Origin
+import com.andrexifor.musicsook.core.model.Track
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +113,8 @@ fun LibraryScreen(
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val podcastShows by viewModel.podcastShows.collectAsStateWithLifecycle()
+    val podcastPositions by viewModel.podcastPositions.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val selecting = selection.isNotEmpty()
     BackHandler(enabled = selecting) { viewModel.clearSelection() }
@@ -199,7 +204,7 @@ fun LibraryScreen(
                         )
                     }
                     PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                        listOf("Canciones", "Artistas", "Álbumes").forEachIndexed { i, label ->
+                        listOf("Canciones", "Artistas", "Álbumes", "Podcasts").forEachIndexed { i, label ->
                             Tab(selected = tab == i, onClick = { tab = i; viewModel.clearSelection() }, text = { Text(label) })
                         }
                     }
@@ -260,9 +265,17 @@ fun LibraryScreen(
                             }
                         }
                         1 -> GroupList(artists, Icons.Filled.Person, "No hay artistas.") { onOpenGroup(GroupKind.ARTIST, it.name) }
-                        else -> GroupList(albums, Icons.Filled.Album, "Tus canciones no tienen información de álbum.") {
+                        2 -> GroupList(albums, Icons.Filled.Album, "Tus canciones no tienen información de álbum.") {
                             onOpenGroup(GroupKind.ALBUM, it.name)
                         }
+                        else -> PodcastList(
+                            shows = podcastShows,
+                            positions = podcastPositions,
+                            currentTrackId = player.currentTrackId,
+                            onPlay = { requestNotifications(); viewModel.playEpisode(it) },
+                            onFinished = viewModel::markEpisodeFinished,
+                            onDelete = viewModel::deleteDownload,
+                        )
                     }
                 }
             }
@@ -305,6 +318,56 @@ private fun SelectionBar(
             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Playlist")
+        }
+    }
+}
+
+/** Pestaña Podcasts: episodios descargados agrupados por programa, con dónde quedaste en cada uno. */
+@Composable
+private fun PodcastList(
+    shows: List<PodcastShowGroup>,
+    positions: Map<String, Long>,
+    currentTrackId: String?,
+    onPlay: (Track) -> Unit,
+    onFinished: (Track) -> Unit,
+    onDelete: (Track) -> Unit,
+) {
+    if (shows.isEmpty()) {
+        EmptyState(
+            Icons.Filled.Podcasts,
+            "Aún no tienes podcasts. Búscalos en Descargar › Podcasts o pega ahí un enlace de Spotify.",
+        )
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        shows.forEach { show ->
+            item(key = "show-" + show.name) {
+                ListItem(
+                    leadingContent = { Artwork(show.artworkUrl, 52.dp) },
+                    supportingContent = { Text(if (show.episodes.size == 1) "1 episodio" else "${show.episodes.size} episodios") },
+                ) { Text(show.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            items(show.episodes, key = { it.id }) { ep ->
+                val pos = positions[ep.id]
+                val duration = ep.durationMs
+                TrackRow(
+                    track = ep,
+                    isCurrent = ep.id == currentTrackId,
+                    onClick = { onPlay(ep) },
+                    supportingText = when {
+                        !ep.isOffline -> "Descargando…"
+                        pos != null && duration != null && duration > 0 -> "Quedaste en ${formatTime(pos)} de ${formatTime(duration)}"
+                        pos != null -> "Quedaste en ${formatTime(pos)}"
+                        duration != null -> formatTime(duration)
+                        else -> "Episodio"
+                    },
+                    actions = buildList {
+                        if (pos != null) add(TrackAction("Marcar como escuchado") { onFinished(ep) })
+                        add(TrackAction("Eliminar descarga") { onDelete(ep) })
+                    },
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
         }
     }
 }
@@ -391,7 +454,10 @@ private fun LibraryInfoDialog(onDismiss: () -> Unit) {
                     "Eliminar\n" +
                     "• \"Eliminar descarga\" borra el archivo del teléfono y libera espacio. Si estaba sonando, sale de la cola.\n" +
                     "• \"Quitar de la biblioteca\" (canciones solo con internet) solo quita el acceso: no había archivo.\n" +
-                    "• La música propia de tu teléfono no se borra desde la app.",
+                    "• La música propia de tu teléfono no se borra desde la app.\n\n" +
+                    "Podcasts\n" +
+                    "• Los episodios descargados van en la pestaña Podcasts, separados de tus canciones.\n" +
+                    "• Cada episodio recuerda dónde quedaste; \"Marcar como escuchado\" lo reinicia.",
             )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Entendido") } },

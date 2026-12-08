@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class SearchMode { FREE, SPOTIFY }
+enum class SearchMode { FREE, SPOTIFY, PODCAST }
 
 data class YouTubeUiState(
     val searching: Boolean = false,
@@ -104,6 +104,7 @@ class DownloadViewModel @Inject constructor(
         when (m) {
             SearchMode.FREE -> if (q.length >= 2 && freeQuery != q) search()
             SearchMode.SPOTIFY -> if (q.length >= 2 && _spotify.value.searchedQuery != q) search()
+            SearchMode.PODCAST -> Unit // la búsqueda de podcasts la maneja PodcastViewModel
         }
     }
 

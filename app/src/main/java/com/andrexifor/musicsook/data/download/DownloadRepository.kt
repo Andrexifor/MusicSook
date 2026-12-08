@@ -21,6 +21,8 @@ import com.andrexifor.musicsook.core.model.DownloadState
 import com.andrexifor.musicsook.core.model.MatchStatus
 import com.andrexifor.musicsook.core.model.Origin
 import com.andrexifor.musicsook.data.catalog.CatalogTrack
+import com.andrexifor.musicsook.data.podcast.Podcast
+import com.andrexifor.musicsook.data.podcast.PodcastEpisode
 import com.andrexifor.musicsook.data.spotify.SpotifyTrack
 import com.andrexifor.musicsook.data.youtube.ResolvedStream
 import com.andrexifor.musicsook.data.youtube.YouTubeVideo
@@ -289,6 +291,74 @@ class DownloadRepository @Inject constructor(
                     DownloadWorker.KEY_URL to track.downloadUrl,
                     DownloadWorker.KEY_EXTENSION to catalogExtension(track.downloadUrl),
                     DownloadWorker.KEY_ARTWORK to track.artworkUrl,
+                ),
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(if (prefs.downloadOnlyOnWifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    .setRequiresStorageNotLow(true)
+                    .build(),
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .addTag(TAG)
+            .addTag(TRACK_TAG + trackId)
+            .build()
+        workManager.enqueueUniqueWork(workName(trackId), ExistingWorkPolicy.REPLACE, request)
+        EnqueueResult.Started
+    }
+
+    /**
+     * Encola un episodio de podcast: del feed RSS (URL directa) o, si vino de YouTube, con su videoId
+     * (el worker obtiene la URL del audio). Se guarda con origen PODCAST: va a su propia sección.
+     */
+    suspend fun enqueuePodcast(podcast: Podcast, episode: PodcastEpisode): EnqueueResult = withContext(io) {
+        val prefs = preferences.preferences.first()
+        val originId = episode.key(podcast.feedUrl)
+        val existingId = trackDao.findId(Origin.PODCAST, originId)
+        when (existingId?.let { localFileDao.get(it) }?.downloadState) {
+            DownloadState.COMPLETED -> return@withContext EnqueueResult.AlreadyDownloaded
+            DownloadState.QUEUED, DownloadState.RUNNING -> return@withContext EnqueueResult.InProgress
+            else -> Unit
+        }
+        val limit = prefs.storageLimitGb * 1_000_000_000L
+        // Los podcasts suelen ir a 64–128 kbps: se estima a 96 kbps si el feed no da el tamaño.
+        val estimated = episode.sizeBytes ?: episode.durationMs?.let { it * 96 / 8 } ?: 30_000_000L
+        if (localFileDao.downloadedBytes() + estimated > limit) {
+            return@withContext EnqueueResult.NotEnoughSpace(prefs.storageLimitGb)
+        }
+
+        val trackId = existingId ?: UUID.randomUUID().toString()
+        val fromYouTube = episode.youtubeVideoId != null
+        val extension = if (fromYouTube) "m4a" else catalogExtension(episode.audioUrl)
+        val file = File(musicDir, "$trackId.$extension")
+        db.withTransaction {
+            if (existingId == null) {
+                trackDao.insert(
+                    TrackEntity(
+                        id = trackId,
+                        title = episode.title,
+                        artists = listOf(podcast.title),
+                        album = podcast.title,
+                        durationMs = episode.durationMs,
+                        artworkUrl = episode.artworkUrl ?: podcast.artworkUrl,
+                        origin = Origin.PODCAST,
+                        originId = originId,
+                    ),
+                )
+            }
+            localFileDao.upsert(
+                LocalFileEntity(trackId = trackId, path = Uri.fromFile(file).toString(), sizeBytes = 0, downloadState = DownloadState.QUEUED),
+            )
+        }
+
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    DownloadWorker.KEY_TRACK_ID to trackId,
+                    DownloadWorker.KEY_URL to episode.audioUrl,
+                    DownloadWorker.KEY_YOUTUBE_ID to episode.youtubeVideoId,
+                    DownloadWorker.KEY_EXTENSION to extension,
+                    DownloadWorker.KEY_ARTWORK to (episode.artworkUrl ?: podcast.artworkUrl),
                 ),
             )
             .setConstraints(

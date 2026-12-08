@@ -7,6 +7,8 @@ enum class Origin {
     JAMENDO,
     ARCHIVE,
     LOCAL,
+    /** Episodio de podcast descargado (de su feed RSS público o, como respaldo, de YouTube). */
+    PODCAST,
 }
 
 enum class DownloadState { QUEUED, RUNNING, COMPLETED, FAILED }

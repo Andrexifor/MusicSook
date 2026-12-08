@@ -87,6 +87,8 @@ fun TrackRow(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     dragHandle: (@Composable () -> Unit)? = null,
+    /** Reemplaza al artista en la segunda línea (p. ej. el avance de un episodio de podcast). */
+    supportingText: String? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val dimmed = track.localUnavailable
@@ -120,6 +122,7 @@ fun TrackRow(
                 Text(
                     when {
                         track.localUnavailable -> "No disponible: el archivo se movió o se borró"
+                        supportingText != null -> supportingText
                         track.artistLine.isBlank() -> "Artista desconocido"
                         else -> track.artistLine
                     },

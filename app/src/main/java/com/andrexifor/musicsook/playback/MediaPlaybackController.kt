@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.andrexifor.musicsook.core.datastore.UserPreferencesRepository
+import com.andrexifor.musicsook.core.model.Origin
 import com.andrexifor.musicsook.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +32,14 @@ import javax.inject.Singleton
 class MediaPlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferences: UserPreferencesRepository,
+    private val podcastProgress: PodcastProgressStore,
 ) : PlaybackController {
+
+    /** Último episodio de podcast visto sonando, para guardar dónde quedó al cambiar o pausar. */
+    private var podcastId: String? = null
+    private var podcastPos = 0L
+    private var podcastDur = 0L
+    private var lastProgressSave = 0L
 
     // MediaController solo se usa desde el hilo principal.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -47,7 +55,11 @@ class MediaPlaybackController @Inject constructor(
                 c.shuffleModeEnabled = prefs.shuffleEnabled
             }
             c.addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) = publish(player)
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) onItemChanged(player)
+                    if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !player.isPlaying) savePodcastProgress(player)
+                    publish(player)
+                }
                 override fun onPlayerError(error: PlaybackException) {
                     _state.update { it.copy(error = error.message ?: "Error de reproducción") }
                 }
@@ -61,9 +73,56 @@ class MediaPlaybackController @Inject constructor(
         scope.launch {
             val c = controller.await()
             while (isActive) {
-                if (c.isPlaying) _state.update { it.copy(positionMs = c.currentPosition.coerceAtLeast(0)) }
+                if (c.isPlaying) {
+                    _state.update { it.copy(positionMs = c.currentPosition.coerceAtLeast(0)) }
+                    trackPodcast(c)
+                    if (podcastId != null && System.currentTimeMillis() - lastProgressSave > 10_000) savePodcastProgress(c)
+                }
                 delay(500)
             }
+        }
+    }
+
+    private fun Player.isPodcastItem(): Boolean =
+        currentMediaItem?.mediaMetadata?.mediaType == androidx.media3.common.MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+
+    /** Recuerda posición y duración del episodio que suena (para guardarlas aunque ya haya cambiado). */
+    private fun trackPodcast(p: Player) {
+        if (p.isPodcastItem()) {
+            podcastId = p.currentMediaItem?.mediaId
+            podcastPos = p.currentPosition.coerceAtLeast(0)
+            podcastDur = p.duration.takeIf { it > 0 } ?: podcastDur
+        }
+    }
+
+    private fun savePodcastProgress(p: Player) {
+        trackPodcast(p)
+        val id = podcastId ?: return
+        val pos = podcastPos
+        val dur = podcastDur
+        lastProgressSave = System.currentTimeMillis()
+        scope.launch { podcastProgress.save(id, pos, dur) }
+    }
+
+    /** Al cambiar de elemento: guarda el episodio anterior y, si el nuevo es un podcast empezado, lo retoma. */
+    private fun onItemChanged(p: Player) {
+        podcastId?.let { prev ->
+            if (prev != p.currentMediaItem?.mediaId) {
+                val pos = podcastPos
+                val dur = podcastDur
+                scope.launch { podcastProgress.save(prev, pos, dur) }
+            }
+        }
+        podcastId = null
+        podcastDur = 0
+        lastProgressSave = System.currentTimeMillis()
+        if (!p.isPodcastItem()) return
+        val id = p.currentMediaItem?.mediaId ?: return
+        scope.launch {
+            val saved = podcastProgress.get(id)
+            // Solo si sigue en el mismo episodio y no lo adelantaron a mano.
+            if (saved > 0 && p.currentMediaItem?.mediaId == id && p.currentPosition < 3_000) p.seekTo(saved)
+            trackPodcast(p)
         }
     }
 
@@ -121,8 +180,12 @@ class MediaPlaybackController @Inject constructor(
         val playable = tracks.filter { it.isOffline }
         val index = playable.indexOfFirst { it.id == start.id }
         if (index < 0) return
-        withController { c ->
-            c.setMediaItems(playable.map { it.toMediaItem() }, index, 0L)
+        scope.launch {
+            val c = controller.await()
+            // Un episodio de podcast empieza donde quedaste.
+            val startAt = if (start.origin == Origin.PODCAST) podcastProgress.get(start.id) else 0L
+            lastProgressSave = System.currentTimeMillis()
+            c.setMediaItems(playable.map { it.toMediaItem() }, index, startAt)
             c.prepare()
             c.play()
         }

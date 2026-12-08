@@ -11,6 +11,8 @@ import com.andrexifor.musicsook.data.library.ScanState
 import com.andrexifor.musicsook.data.download.DownloadRepository
 import com.andrexifor.musicsook.data.playlist.PlaylistRepository
 import com.andrexifor.musicsook.playback.PlaybackController
+import com.andrexifor.musicsook.playback.PodcastProgressStore
+import com.andrexifor.musicsook.core.model.Origin
 import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
 import com.andrexifor.musicsook.playback.PlayerUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +31,9 @@ data class TrackGroup(val name: String, val count: Int, val artworkUrl: String?)
 
 enum class GroupKind { ARTIST, ALBUM }
 
+/** Un programa de podcast en la Biblioteca con sus episodios descargados. */
+data class PodcastShowGroup(val name: String, val artworkUrl: String?, val episodes: List<Track>)
+
 /** Mensaje para el snackbar; [playlistId] permite ofrecer "Ver". */
 data class UiMessage(val text: String, val playlistId: String? = null)
 
@@ -40,6 +45,7 @@ class LibraryViewModel @Inject constructor(
     private val youtubePlayer: YouTubePlayerLauncher,
     private val preferences: UserPreferencesRepository,
     private val downloads: DownloadRepository,
+    private val podcastProgress: PodcastProgressStore,
 ) : ViewModel() {
 
     val permission: String = library.permission
@@ -55,8 +61,21 @@ class LibraryViewModel @Inject constructor(
     val totalCount: StateFlow<Int> = allTracks.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val tracks: StateFlow<List<Track>> = combine(allTracks, _query) { list, q -> filter(list, q) }
+    /** Canciones (sin los episodios de podcast, que van en su propia pestaña). */
+    val tracks: StateFlow<List<Track>> = combine(allTracks, _query) { list, q -> filter(list.filterNot { it.origin == Origin.PODCAST }, q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Episodios de podcast descargados, agrupados por programa. */
+    val podcastShows: StateFlow<List<PodcastShowGroup>> = combine(allTracks, _query) { list, q ->
+        filter(list.filter { it.origin == Origin.PODCAST }, q)
+            .groupBy { it.album ?: it.artistLine }
+            .map { (show, episodes) -> PodcastShowGroup(show, episodes.firstNotNullOfOrNull { it.artworkUrl }, episodes) }
+            .sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** trackId -> dónde quedó cada episodio. */
+    val podcastPositions: StateFlow<Map<String, Long>> = podcastProgress.positions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val artists: StateFlow<List<TrackGroup>> = tracks.map { groups(it, GroupKind.ARTIST) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -115,6 +134,24 @@ class LibraryViewModel @Inject constructor(
 
     fun shuffleAll() = playback.playShuffled(tracks.value)
 
+    /** Reproduce un episodio; la cola son los demás episodios de su programa. Retoma donde quedó. */
+    fun playEpisode(episode: Track) {
+        if (!episode.isOffline) {
+            _message.value = UiMessage("Este episodio todavía no termina de descargarse")
+            return
+        }
+        val show = podcastShows.value.firstOrNull { g -> g.episodes.any { it.id == episode.id } }?.episodes ?: listOf(episode)
+        playback.playQueue(show, show.indexOfFirst { it.id == episode.id }.coerceAtLeast(0))
+    }
+
+    /** Olvida dónde quedó: la próxima vez empieza desde el principio. */
+    fun markEpisodeFinished(episode: Track) {
+        viewModelScope.launch {
+            podcastProgress.clear(episode.id)
+            _message.value = UiMessage("Marcado como escuchado: ${episode.title}")
+        }
+    }
+
     fun addToPlaylist(trackIds: List<String>, playlist: Playlist) {
         viewModelScope.launch {
             val added = playlists.addTracks(playlist.id, trackIds)
@@ -164,6 +201,7 @@ class LibraryViewModel @Inject constructor(
         // Primero sale de la cola: si no, el reproductor sigue tocando el archivo que ya tenía abierto.
         playback.removeTrack(track.id)
         viewModelScope.launch {
+            if (track.origin == Origin.PODCAST) podcastProgress.clear(track.id)
             downloads.delete(track.id)
             _message.value = UiMessage(
                 if (track.isOnlineOnly) "Quitada de tu biblioteca: ${track.title}" else "Descarga eliminada: ${track.title}",

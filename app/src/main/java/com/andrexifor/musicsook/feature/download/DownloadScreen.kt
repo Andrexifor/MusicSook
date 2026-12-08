@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
 import com.andrexifor.musicsook.data.youtube.YouTubePlaylistSummary
 import java.util.Locale
+import androidx.compose.material.icons.filled.Podcasts
+import com.andrexifor.musicsook.data.podcast.SpotifyPodcastLink
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +96,10 @@ import com.andrexifor.musicsook.data.youtube.YouTubeVideo
 import com.andrexifor.musicsook.feature.player.formatTime
 
 @Composable
-fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
+fun DownloadScreen(
+    viewModel: DownloadViewModel = hiltViewModel(),
+    podcastViewModel: PodcastViewModel = hiltViewModel(),
+) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val mode by viewModel.mode.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -106,6 +111,19 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
     var showFilterInfo by remember { mutableStateOf(false) }
     val playlistState by viewModel.playlist.collectAsStateWithLifecycle()
     BackHandler(enabled = playlistState != null) { viewModel.closePlaylist() }
+    val podcastShow by podcastViewModel.show.collectAsStateWithLifecycle()
+    BackHandler(enabled = mode == SearchMode.PODCAST && podcastShow != null) { podcastViewModel.closeShow() }
+    val podcastMessage by podcastViewModel.message.collectAsStateWithLifecycle()
+
+    // Los enlaces de podcast de Spotify van a la pestaña Podcasts, se esté en la que se esté.
+    val submitSearch = {
+        val q = query.trim()
+        when {
+            SpotifyPodcastLink.parse(q) != null -> { viewModel.setMode(SearchMode.PODCAST); podcastViewModel.submit(q) }
+            mode == SearchMode.PODCAST -> podcastViewModel.submit(q)
+            else -> viewModel.search()
+        }
+    }
 
     // Búsqueda por voz con el reconocedor de Android (no necesita permiso de micrófono: lo pide el sistema).
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -113,14 +131,17 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
         if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) {
             viewModel.onQueryChange(spoken)
             focus.clearFocus()
-            viewModel.search()
+            if (mode == SearchMode.PODCAST) podcastViewModel.submit(spoken) else viewModel.search()
         }
     }
     val startVoiceSearch = {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el nombre de la canción o del artista")
+            .putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (mode == SearchMode.PODCAST) "Di el nombre del podcast" else "Di el nombre de la canción o del artista",
+            )
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         try {
             voiceLauncher.launch(intent)
@@ -134,6 +155,11 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
         viewModel.messageShown()
         snackbar.showSnackbar(m)
     }
+    LaunchedEffect(podcastMessage) {
+        val m = podcastMessage ?: return@LaunchedEffect
+        podcastViewModel.messageShown()
+        snackbar.showSnackbar(m)
+    }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, contentWindowInsets = WindowInsets(0)) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -141,21 +167,37 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                 SegmentedButton(
                     selected = mode == SearchMode.FREE,
                     onClick = { viewModel.setMode(SearchMode.FREE) },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    shape = SegmentedButtonDefaults.itemShape(0, 3),
                     icon = { Icon(Icons.Filled.SmartDisplay, null, Modifier.size(18.dp)) },
                 ) { Text("YouTube") }
                 SegmentedButton(
                     selected = mode == SearchMode.SPOTIFY,
                     onClick = { viewModel.setMode(SearchMode.SPOTIFY) },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    shape = SegmentedButtonDefaults.itemShape(1, 3),
                     icon = { Icon(Icons.Filled.MusicNote, null, Modifier.size(18.dp)) },
                 ) { Text("Spotify") }
+                SegmentedButton(
+                    selected = mode == SearchMode.PODCAST,
+                    onClick = { viewModel.setMode(SearchMode.PODCAST) },
+                    shape = SegmentedButtonDefaults.itemShape(2, 3),
+                    icon = { Icon(Icons.Filled.Podcasts, null, Modifier.size(18.dp)) },
+                ) { Text("Podcasts") }
             }
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                placeholder = { Text(if (mode == SearchMode.FREE) "Buscar o pegar enlace de YouTube" else "Buscar o pegar enlace de Spotify") },
+                placeholder = {
+                    Text(
+                        when (mode) {
+                            SearchMode.FREE -> "Buscar o pegar enlace de YouTube"
+                            SearchMode.SPOTIFY -> "Buscar o pegar enlace de Spotify"
+                            SearchMode.PODCAST -> "Buscar podcast o pegar enlace"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -166,17 +208,17 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                 singleLine = true,
                 shape = MaterialTheme.shapes.extraLarge,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); viewModel.search() }),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); submitSearch() }),
             )
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (mode == SearchMode.FREE) {
-                        "YouTube · pega un enlace o busca canciones para descargarlas"
-                    } else {
-                        "Spotify · pega un enlace o busca canciones para descargarlas"
+                    when (mode) {
+                        SearchMode.FREE -> "YouTube · pega un enlace o busca canciones para descargarlas"
+                        SearchMode.SPOTIFY -> "Spotify · pega un enlace o busca canciones para descargarlas"
+                        SearchMode.PODCAST -> "Podcasts · busca por nombre o pega un enlace de Spotify"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -190,6 +232,7 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
             when {
                 mode == SearchMode.FREE && openPlaylist != null -> PlaylistView(viewModel, openPlaylist)
                 mode == SearchMode.FREE -> FreeResults(viewModel, state, yt, query)
+                mode == SearchMode.PODCAST -> PodcastSection(podcastViewModel)
                 else -> SpotifyResults(viewModel, spotifyState, query)
             }
         }
@@ -198,10 +241,24 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
     if (showFilterInfo) {
         AlertDialog(
             onDismissRequest = { showFilterInfo = false },
-            title = { Text(if (mode == SearchMode.FREE) "Descargas de YouTube" else "Descargas de Spotify") },
+            title = {
+                Text(
+                    when (mode) {
+                        SearchMode.FREE -> "Descargas de YouTube"
+                        SearchMode.SPOTIFY -> "Descargas de Spotify"
+                        SearchMode.PODCAST -> "Podcasts"
+                    },
+                )
+            },
             text = {
                 Text(
-                    if (mode == SearchMode.FREE) {
+                    if (mode == SearchMode.PODCAST) {
+                        "Busca un podcast por nombre o pega el enlace de un programa o episodio de Spotify (https://open.spotify.com/show/... o /episode/...).\n\n" +
+                            "• Spotify no deja bajar su audio, así que la app busca el feed público del podcast (el mismo que usan todas las apps de podcasts) y baja de ahí el episodio original.\n" +
+                            "• Si un episodio no está en ningún feed, se busca en YouTube.\n" +
+                            "• Los podcasts exclusivos de Spotify o de pago no se pueden descargar.\n" +
+                            "• Los episodios quedan en Biblioteca › Podcasts y recuerdan dónde quedaste."
+                    } else if (mode == SearchMode.FREE) {
                         "En esta sección puedes buscar canciones o pegar directamente un enlace de YouTube (https://youtu.be/... o https://youtube.com/watch?v=...).\n\n" +
                             "• También puedes pegar el enlace de una playlist (…?list=…) o elegir una de la búsqueda, y descargarla completa.\n" +
                             "• Toca el micrófono para decir el nombre de la canción o del artista.\n" +
@@ -449,7 +506,7 @@ private fun CatalogRow(
  * deshabilitado: no se puede volver a bajar.
  */
 @Composable
-private fun DownloadAction(
+internal fun DownloadAction(
     status: DownloadStatus?,
     isExtracting: Boolean,
     onDownload: () -> Unit,
@@ -474,13 +531,13 @@ private fun DownloadAction(
         status?.state == DownloadState.FAILED -> IconButton(onClick = onDownload) {
             Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
         }
-        else -> IconButton(onClick = onDownload) { Icon(Icons.Filled.Download, "Descargar canción") }
+        else -> IconButton(onClick = onDownload) { Icon(Icons.Filled.Download, "Descargar") }
     }
 }
 
 /** Texto secundario de la fila; si la canción ya está descargada lo indica al principio. */
 @Composable
-private fun SupportingWithStatus(details: String, status: DownloadStatus?, maxLines: Int) {
+internal fun SupportingWithStatus(details: String, status: DownloadStatus?, maxLines: Int) {
     val downloaded = status?.state == DownloadState.COMPLETED
     Text(
         text = if (downloaded) "Descargada · $details" else details,

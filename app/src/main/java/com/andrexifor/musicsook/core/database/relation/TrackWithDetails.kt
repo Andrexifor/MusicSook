@@ -25,5 +25,6 @@ fun TrackWithDetails.asDomain(): Track = Track(
     artworkUrl = track.artworkUrl,
     origin = track.origin,
     localUri = localFile?.takeIf { it.downloadState == DownloadState.COMPLETED }?.path,
+    localUnavailable = localFile?.downloadState == DownloadState.FAILED,
     youtubeVideoId = match?.youtubeVideoId,
 )

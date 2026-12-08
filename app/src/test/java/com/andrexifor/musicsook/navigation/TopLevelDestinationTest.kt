@@ -10,5 +10,7 @@ class TopLevelDestinationTest {
         assertEquals(4, entries.size)
         assertEquals(4, entries.map { it.routeClass }.toSet().size)
         entries.forEach { assertEquals(it.routeClass, it.route::class) }
+        // Solo se muestran las pestañas implementadas.
+        assertEquals(listOf(TopLevelDestination.LIBRARY, TopLevelDestination.PLAYLISTS), entries.filter { it.visible })
     }
 }

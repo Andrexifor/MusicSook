@@ -1,41 +1,290 @@
 package com.andrexifor.musicsook.feature.library
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.andrexifor.musicsook.R
+import com.andrexifor.musicsook.core.designsystem.component.AddToPlaylistDialog
 import com.andrexifor.musicsook.core.designsystem.component.EmptyState
+import com.andrexifor.musicsook.core.designsystem.component.TrackAction
+import com.andrexifor.musicsook.core.designsystem.component.TrackRow
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen(
+    onOpenPlaylist: (String) -> Unit,
+    viewModel: LibraryViewModel = hiltViewModel(),
+) {
+    val hasPermission by viewModel.hasPermission.collectAsStateWithLifecycle()
+    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val total by viewModel.totalCount.collectAsStateWithLifecycle()
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val scan by viewModel.scanState.collectAsStateWithLifecycle()
+    val player by viewModel.player.collectAsStateWithLifecycle()
+    val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+    val includeMessaging by viewModel.includeMessaging.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+
+    val snackbar = remember { SnackbarHostState() }
+    var addingTrackId by remember { mutableStateOf<String?>(null) }
+    var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    val context = LocalContext.current
+    val requestNotifications = rememberNotificationPermissionRequester()
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permanentlyDenied = !granted && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, viewModel.permission)
+        viewModel.refreshPermission()
+    }
+    // Al volver de Ajustes, revisar si ya se concedió el permiso.
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshPermission()
+        onPauseOrDispose { }
+    }
+
+    LaunchedEffect(message) {
+        val m = message ?: return@LaunchedEffect
+        viewModel.messageShown()
+        val result = snackbar.showSnackbar(m.text, actionLabel = if (m.playlistId != null) "Ver" else null)
+        if (result == SnackbarResult.ActionPerformed && m.playlistId != null) onOpenPlaylist(m.playlistId)
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, contentWindowInsets = WindowInsets(0)) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when {
+                !hasPermission -> EmptyState(
+                    icon = Icons.Filled.LibraryMusic,
+                    title = "Encuentra tu música",
+                    message = if (permanentlyDenied) {
+                        "Para mostrar tus canciones, permite el acceso a \"Música y audio\" en los ajustes de la app."
+                    } else {
+                        "MusicSook buscará todas las canciones de tu teléfono, estén donde estén. No se mostrarán tonos, notificaciones ni grabaciones."
+                    },
+                    actionLabel = if (permanentlyDenied) "Abrir ajustes" else "Permitir acceso",
+                    onAction = {
+                        if (permanentlyDenied) {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                            )
+                        } else {
+                            permissionLauncher.launch(viewModel.permission)
+                        }
+                    },
+                )
+
+                total == 0 && (scan.scanning || scan.lastCount == null) -> Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator()
+                    Text("Buscando canciones en tu teléfono…", Modifier.padding(top = 16.dp))
+                }
+
+                total == 0 -> EmptyState(
+                    icon = Icons.Filled.MusicOff,
+                    title = "No encontramos canciones",
+                    message = "Copia música al teléfono (por ejemplo a la carpeta Música o Descargas) y vuelve a buscar.",
+                    actionLabel = "Volver a buscar",
+                    onAction = viewModel::refresh,
+                )
+
+                else -> Column(Modifier.fillMaxSize()) {
+                    SearchRow(
+                        query = query,
+                        onQueryChange = viewModel::onQueryChange,
+                        includeMessaging = includeMessaging,
+                        onToggleMessaging = { viewModel.setIncludeMessaging(!includeMessaging) },
+                        onRefresh = viewModel::refresh,
+                    )
+                    if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.size(4.dp))
+                    PlayHeader(
+                        count = tracks.size,
+                        onPlay = { requestNotifications(); viewModel.playAll() },
+                        onShuffle = { requestNotifications(); viewModel.shuffleAll() },
+                    )
+                    PullToRefreshBox(
+                        isRefreshing = scan.scanning,
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (tracks.isEmpty()) {
+                            EmptyState(Icons.Filled.SearchOff, "No hay canciones que coincidan con \"$query\".")
+                        } else {
+                            LazyColumn(Modifier.fillMaxSize()) {
+                                items(tracks, key = { it.id }) { track ->
+                                    TrackRow(
+                                        track = track,
+                                        isCurrent = track.id == player.currentTrackId,
+                                        onClick = { requestNotifications(); viewModel.play(track) },
+                                        actions = listOf(TrackAction("Agregar a playlist") { addingTrackId = track.id }),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    addingTrackId?.let { trackId ->
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onPick = { viewModel.addToPlaylist(trackId, it); addingTrackId = null },
+            onCreateAndAdd = { viewModel.createPlaylistAndAdd(it, trackId); addingTrackId = null },
+            onDismiss = { addingTrackId = null },
+        )
+    }
+}
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel = hiltViewModel()) {
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
-    if (tracks.isEmpty()) {
-        EmptyState(Icons.Filled.LibraryMusic, stringResource(R.string.library_empty))
-        return
+private fun SearchRow(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    includeMessaging: Boolean,
+    onToggleMessaging: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("Buscar canción o artista") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Filled.Clear, "Borrar búsqueda") }
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
+        )
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Más opciones") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Buscar canciones nuevas") },
+                    leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                    onClick = { menu = false; onRefresh() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Incluir audios de WhatsApp") },
+                    leadingIcon = { if (includeMessaging) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { menu = false; onToggleMessaging() },
+                )
+            }
+        }
     }
-    LazyColumn {
-        items(tracks, key = { it.id }) { track ->
-            ListItem(
-                supportingContent = { Text(track.artists.joinToString()) },
-                trailingContent = {
-                    // ADR-003: indicar si la canción es offline u online.
-                    Icon(
-                        if (track.isOffline) Icons.Filled.CloudOff else Icons.Filled.SmartDisplay,
-                        contentDescription = if (track.isOffline) "Offline" else "YouTube",
-                    )
-                },
-            ) { Text(track.title) }
+}
+
+@Composable
+private fun PlayHeader(count: Int, onPlay: () -> Unit, onShuffle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (count == 1) "1 canción" else "$count canciones",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        FilledTonalButton(onClick = onShuffle, enabled = count > 0) {
+            Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Aleatorio")
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = onPlay, enabled = count > 0) {
+            Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Reproducir")
+        }
+    }
+}
+
+/** Pide POST_NOTIFICATIONS (Android 13+) una sola vez, al empezar a reproducir. */
+@Composable
+fun rememberNotificationPermissionRequester(): () -> Unit {
+    val context = LocalContext.current
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    return {
+        if (!asked) {
+            asked = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 }

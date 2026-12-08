@@ -6,3 +6,6 @@ import kotlinx.serialization.Serializable
 @Serializable data object PlaylistsRoute
 @Serializable data object DownloadRoute
 @Serializable data object SpotifyRoute
+@Serializable data class PlaylistDetailRoute(val playlistId: String)
+@Serializable data class AddSongsRoute(val playlistId: String)
+@Serializable data object PlayerRoute

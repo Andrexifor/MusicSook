@@ -13,6 +13,8 @@ import javax.inject.Singleton
 data class UserPreferences(
     val repeatMode: Int = 0,
     val shuffleEnabled: Boolean = false,
+    /** Incluir audios recibidos por WhatsApp/Telegram en la biblioteca. */
+    val includeMessagingAudio: Boolean = false,
 )
 
 @Singleton
@@ -23,6 +25,7 @@ class UserPreferencesRepository @Inject constructor(
         UserPreferences(
             repeatMode = prefs[REPEAT_MODE] ?: 0,
             shuffleEnabled = prefs[SHUFFLE] ?: false,
+            includeMessagingAudio = prefs[INCLUDE_MESSAGING] ?: false,
         )
     }
 
@@ -34,7 +37,12 @@ class UserPreferencesRepository @Inject constructor(
         dataStore.edit { it[SHUFFLE] = enabled }
     }
 
+    suspend fun setIncludeMessagingAudio(enabled: Boolean) {
+        dataStore.edit { it[INCLUDE_MESSAGING] = enabled }
+    }
+
     private companion object {
+        val INCLUDE_MESSAGING = booleanPreferencesKey("include_messaging_audio")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val SHUFFLE = booleanPreferencesKey("shuffle_enabled")
     }

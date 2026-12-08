@@ -9,11 +9,23 @@ data class Track(
     val durationMs: Long?,
     val artworkUrl: String?,
     val origin: Origin,
-    /** URI local reproducible offline (null si no está descargada/importada). */
+    /** URI local reproducible offline (null si no está descargada/importada o no está disponible). */
     val localUri: String?,
+    /** El archivo local existía pero ya no se puede leer (borrado o permiso revocado). */
+    val localUnavailable: Boolean = false,
     /** Video de YouTube emparejado (null si no hay match). */
-    val youtubeVideoId: String?,
+    val youtubeVideoId: String? = null,
 ) {
     val isOffline: Boolean get() = localUri != null
     val isOnlineOnly: Boolean get() = localUri == null && youtubeVideoId != null
+    val artistLine: String get() = artists.joinToString()
 }
+
+data class Playlist(
+    val id: String,
+    val name: String,
+    val origin: PlaylistOrigin,
+    val trackCount: Int = 0,
+    val totalDurationMs: Long = 0,
+    val coverUrl: String? = null,
+)

@@ -8,11 +8,25 @@ import com.andrexifor.musicsook.core.database.entity.PlaylistEntity
 import com.andrexifor.musicsook.core.database.entity.PlaylistTrackEntity
 import com.andrexifor.musicsook.core.database.relation.TrackWithDetails
 import kotlinx.coroutines.flow.Flow
+import com.andrexifor.musicsook.core.model.PlaylistOrigin
 
 @Dao
 interface PlaylistDao {
-    @Query("SELECT * FROM playlist ORDER BY name COLLATE NOCASE")
-    fun observePlaylists(): Flow<List<PlaylistEntity>>
+    @Query(
+        """
+        SELECT p.id, p.name, p.origin,
+            COUNT(pt.trackId) AS trackCount,
+            COALESCE(SUM(t.durationMs), 0) AS totalDurationMs,
+            (SELECT t2.artworkUrl FROM playlist_track pt2 INNER JOIN track t2 ON t2.id = pt2.trackId
+             WHERE pt2.playlistId = p.id AND t2.artworkUrl IS NOT NULL ORDER BY pt2.position LIMIT 1) AS coverUrl
+        FROM playlist p
+        LEFT JOIN playlist_track pt ON pt.playlistId = p.id
+        LEFT JOIN track t ON t.id = pt.trackId
+        GROUP BY p.id
+        ORDER BY p.name COLLATE NOCASE
+        """,
+    )
+    fun observeSummaries(): Flow<List<PlaylistSummary>>
 
     @Query("SELECT * FROM playlist WHERE id = :id")
     fun observePlaylist(id: String): Flow<PlaylistEntity?>
@@ -46,10 +60,18 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_track WHERE playlistId = :playlistId")
     suspend fun clearEntries(playlistId: String)
 
+    /** Agrega al final las canciones que aún no estén. Devuelve cuántas se agregaron. */
     @Transaction
-    suspend fun appendTrack(playlistId: String, trackId: String) {
-        insertEntries(listOf(PlaylistTrackEntity(playlistId, trackId, nextPosition(playlistId))))
+    suspend fun appendTracks(playlistId: String, trackIds: List<String>): Int {
+        val existing = trackIds(playlistId).toSet()
+        val toAdd = trackIds.distinct().filter { it !in existing }
+        var pos = nextPosition(playlistId)
+        insertEntries(toAdd.map { PlaylistTrackEntity(playlistId, it, pos++) })
+        return toAdd.size
     }
+
+    suspend fun appendTrack(playlistId: String, trackId: String): Boolean =
+        appendTracks(playlistId, listOf(trackId)) == 1
 
     /** Reescribe el orden completo; evita choques con la PK (playlistId, position). */
     @Transaction
@@ -74,3 +96,12 @@ interface PlaylistDao {
         replaceOrder(playlistId, ids)
     }
 }
+
+data class PlaylistSummary(
+    val id: String,
+    val name: String,
+    val origin: PlaylistOrigin,
+    val trackCount: Int,
+    val totalDurationMs: Long,
+    val coverUrl: String?,
+)

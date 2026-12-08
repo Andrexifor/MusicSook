@@ -218,8 +218,15 @@ class YouTubeRepository @Inject constructor(
         }
     }
 
-    suspend fun remove(videoId: String) {
-        trackDao.findId(Origin.YOUTUBE, videoId)?.let { trackDao.delete(it) }
+    /**
+     * Quita un video guardado "solo con internet". Si la canción está descargada (o descargándose) no se toca:
+     * borrarla aquí la sacaba de la biblioteca y dejaba el archivo huérfano. Devuelve false en ese caso.
+     */
+    suspend fun remove(videoId: String): Boolean {
+        val id = trackDao.findId(Origin.YOUTUBE, videoId) ?: return true
+        if (db.localFileDao().get(id) != null) return false
+        trackDao.delete(id)
+        return true
     }
 
     /** URL del audio + User-Agent con el que hay que bajarla. NewPipeExtractor primero; luego los respaldos. */

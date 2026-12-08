@@ -18,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
@@ -35,6 +33,8 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -183,7 +183,6 @@ private fun FreeResults(
 ) {
     val statuses by viewModel.statuses.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
-    val saved by viewModel.savedVideos.collectAsStateWithLifecycle()
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
     val extractingYouTubeIds by viewModel.extractingYouTubeIds.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf<YouTubeVideo?>(null) }
@@ -221,11 +220,9 @@ private fun FreeResults(
                     itemsIndexed(yt.results, key = { _, v -> v.id }) { i, video ->
                         YouTubeRow(
                             video = video,
-                            isSaved = video.id in saved,
                             status = statuses[video.id],
                             isExtracting = video.id in extractingYouTubeIds,
                             onPlay = { viewModel.playYouTube(i) },
-                            onToggleSaved = { viewModel.toggleSaved(video) },
                             onAddToPlaylist = { adding = video },
                             onDownload = { viewModel.downloadYouTube(video) },
                             onCancelDownload = { st -> viewModel.cancelYouTube(st) },
@@ -305,39 +302,10 @@ private fun SpotifyRow(
 
     ListItem(
         leadingContent = { Artwork(track.artworkUrl, 48.dp) },
-        supportingContent = { Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { SupportingWithStatus(details, status, maxLines = 1) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    isExtracting -> {
-                        Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                        }
-                    }
-                    status?.state == DownloadState.COMPLETED -> {
-                        Icon(
-                            Icons.Filled.CheckCircle, "Descargada",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp),
-                        )
-                    }
-                    status?.state == DownloadState.QUEUED || status?.state == DownloadState.RUNNING -> {
-                        IconButton(onClick = { onCancelDownload(status) }) {
-                            val p = status.progress
-                            if (p != null && p > 0f) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
-                            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                        }
-                    }
-                    status?.state == DownloadState.FAILED -> {
-                        IconButton(onClick = onDownload) {
-                            Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    else -> {
-                        IconButton(onClick = onDownload) {
-                            Icon(Icons.Filled.Download, "Descargar canción")
-                        }
-                    }
-                }
+                DownloadAction(status, isExtracting, onDownload, onCancelDownload)
             }
         },
     ) { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -346,11 +314,9 @@ private fun SpotifyRow(
 @Composable
 private fun YouTubeRow(
     video: YouTubeVideo,
-    isSaved: Boolean,
     status: DownloadStatus?,
     isExtracting: Boolean,
     onPlay: () -> Unit,
-    onToggleSaved: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: (DownloadStatus) -> Unit,
@@ -368,50 +334,14 @@ private fun YouTubeRow(
             )
         },
         supportingContent = {
-            Text(
+            SupportingWithStatus(
                 listOfNotNull(video.artist.ifBlank { null }, video.durationMs?.let(::formatTime)).joinToString(" · "),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                status, maxLines = 1,
             )
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onToggleSaved) {
-                    Icon(
-                        if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        if (isSaved) "Quitar de la biblioteca" else "Guardar en la biblioteca",
-                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                when {
-                    isExtracting -> {
-                        Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                        }
-                    }
-                    status?.state == DownloadState.COMPLETED -> {
-                        Icon(
-                            Icons.Filled.CheckCircle, "Descargada",
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp),
-                        )
-                    }
-                    status?.state == DownloadState.QUEUED || status?.state == DownloadState.RUNNING -> {
-                        IconButton(onClick = { onCancelDownload(status) }) {
-                            val p = status.progress
-                            if (p != null && p > 0f) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
-                            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                        }
-                    }
-                    status?.state == DownloadState.FAILED -> {
-                        IconButton(onClick = onDownload) {
-                            Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    else -> {
-                        IconButton(onClick = onDownload) {
-                            Icon(Icons.Filled.Download, "Descargar canción")
-                        }
-                    }
-                }
+                DownloadAction(status, isExtracting, onDownload, onCancelDownload)
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opciones de ${video.title}") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -440,7 +370,7 @@ private fun CatalogRow(
     ).joinToString(" · ")
     ListItem(
         leadingContent = { Artwork(track.artworkUrl, 48.dp) },
-        supportingContent = { Text(details, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { SupportingWithStatus(details, status, maxLines = 2) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 IconButton(onClick = onPreview) {
@@ -449,22 +379,54 @@ private fun CatalogRow(
                         if (isPreviewing) "Pausar vista previa" else "Escuchar vista previa",
                     )
                 }
-                when (status?.state) {
-                    DownloadState.COMPLETED -> Icon(
-                        Icons.Filled.CheckCircle, "Descargada",
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp),
-                    )
-                    DownloadState.QUEUED, DownloadState.RUNNING -> IconButton(onClick = { onCancel(status) }) {
-                        val p = status.progress
-                        if (p != null && p > 0f) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
-                        else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                    }
-                    DownloadState.FAILED -> IconButton(onClick = onDownload) {
-                        Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
-                    }
-                    null -> IconButton(onClick = onDownload) { Icon(Icons.Filled.Download, "Descargar") }
-                }
+                DownloadAction(status, isExtracting = false, onDownload = onDownload, onCancel = onCancel)
             }
         },
     ) { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/**
+ * Botón de descarga según el estado. Una canción ya descargada muestra el check en un botón
+ * deshabilitado: no se puede volver a bajar.
+ */
+@Composable
+private fun DownloadAction(
+    status: DownloadStatus?,
+    isExtracting: Boolean,
+    onDownload: () -> Unit,
+    onCancel: (DownloadStatus) -> Unit,
+) {
+    when {
+        isExtracting -> Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+        }
+        status?.state == DownloadState.COMPLETED -> IconButton(
+            onClick = {},
+            enabled = false,
+            colors = IconButtonDefaults.iconButtonColors(disabledContentColor = MaterialTheme.colorScheme.primary),
+        ) {
+            Icon(Icons.Filled.CheckCircle, "Ya descargada")
+        }
+        status?.state == DownloadState.QUEUED || status?.state == DownloadState.RUNNING -> IconButton(onClick = { onCancel(status) }) {
+            val p = status.progress
+            if (p != null && p > 0f) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+        }
+        status?.state == DownloadState.FAILED -> IconButton(onClick = onDownload) {
+            Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
+        }
+        else -> IconButton(onClick = onDownload) { Icon(Icons.Filled.Download, "Descargar canción") }
+    }
+}
+
+/** Texto secundario de la fila; si la canción ya está descargada lo indica al principio. */
+@Composable
+private fun SupportingWithStatus(details: String, status: DownloadStatus?, maxLines: Int) {
+    val downloaded = status?.state == DownloadState.COMPLETED
+    Text(
+        text = if (downloaded) "Descargada · $details" else details,
+        color = if (downloaded) MaterialTheme.colorScheme.primary else Color.Unspecified,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

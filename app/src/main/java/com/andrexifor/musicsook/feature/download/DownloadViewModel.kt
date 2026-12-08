@@ -3,6 +3,7 @@ package com.andrexifor.musicsook.feature.download
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.andrexifor.musicsook.core.datastore.UserPreferencesRepository
+import com.andrexifor.musicsook.core.model.DownloadState
 import com.andrexifor.musicsook.core.model.Playlist
 import com.andrexifor.musicsook.data.catalog.CatalogRepository
 import com.andrexifor.musicsook.data.catalog.CatalogSource
@@ -78,9 +79,6 @@ class DownloadViewModel @Inject constructor(
     private val _spotify = MutableStateFlow(SpotifyUiState())
     val spotifyState: StateFlow<SpotifyUiState> = _spotify.asStateFlow()
 
-    val savedVideos: StateFlow<Set<String>> = youtube.savedVideoIds
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
     val allPlaylists: StateFlow<List<Playlist>> = playlists.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -109,18 +107,6 @@ class DownloadViewModel @Inject constructor(
         youtubePlayer.play(_yt.value.results.map(YouTubeItem::from), index)
     }
 
-    fun toggleSaved(video: YouTubeVideo) {
-        viewModelScope.launch {
-            if (video.id in savedVideos.value) {
-                youtube.remove(video.id)
-                _message.value = "Quitada de tu biblioteca"
-            } else {
-                youtube.save(video)
-                _message.value = "Guardada en tu biblioteca · suena con internet"
-            }
-        }
-    }
-
     fun addToPlaylist(video: YouTubeVideo, playlist: Playlist) {
         viewModelScope.launch {
             val added = playlists.addTrack(playlist.id, youtube.save(video))
@@ -141,6 +127,7 @@ class DownloadViewModel @Inject constructor(
 
     fun downloadYouTube(video: YouTubeVideo) {
         if (_extractingYouTubeIds.value.contains(video.id)) return
+        if (alreadyHandled(video.id)) return
         viewModelScope.launch {
             _extractingYouTubeIds.update { it + video.id }
             try {
@@ -148,6 +135,7 @@ class DownloadViewModel @Inject constructor(
                 _message.value = when (val r = downloads.enqueueYouTube(video, stream)) {
                     EnqueueResult.Started -> "Descargando \"${video.title}\""
                     EnqueueResult.AlreadyDownloaded -> "Ya está descargada en tu biblioteca"
+                    EnqueueResult.InProgress -> "Ya se está descargando"
                     is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB."
                 }
             } catch (e: Exception) {
@@ -167,6 +155,7 @@ class DownloadViewModel @Inject constructor(
 
     fun downloadSpotify(track: SpotifyTrack) {
         if (_extractingSpotifyIds.value.contains(track.id)) return
+        if (alreadyHandled(track.id)) return
         viewModelScope.launch {
             _extractingSpotifyIds.update { it + track.id }
             try {
@@ -174,6 +163,7 @@ class DownloadViewModel @Inject constructor(
                 _message.value = when (val r = downloads.enqueueSpotify(track, stream)) {
                     EnqueueResult.Started -> "Descargando \"${track.title}\""
                     EnqueueResult.AlreadyDownloaded -> "Ya está descargada en tu biblioteca"
+                    EnqueueResult.InProgress -> "Ya se está descargando"
                     is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB."
                 }
             } catch (e: Exception) {
@@ -268,10 +258,12 @@ class DownloadViewModel @Inject constructor(
     }
 
     fun download(track: CatalogTrack) {
+        if (alreadyHandled(track.key)) return
         viewModelScope.launch {
             _message.value = when (val r = downloads.enqueue(track)) {
                 EnqueueResult.Started -> "Descargando \"${track.title}\""
                 EnqueueResult.AlreadyDownloaded -> "Ya está en tu biblioteca"
+                EnqueueResult.InProgress -> "Ya se está descargando"
                 is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB. Puedes cambiarlo en Ajustes."
             }
         }
@@ -279,6 +271,17 @@ class DownloadViewModel @Inject constructor(
 
     fun cancel(status: DownloadStatus) {
         viewModelScope.launch { downloads.delete(status.trackId) }
+    }
+
+    /** Evita bajar dos veces: si ya está descargada o en cola, solo avisa (y no gasta una extracción). */
+    private fun alreadyHandled(key: String): Boolean {
+        val message = when (statuses.value[key]?.state) {
+            DownloadState.COMPLETED -> "Ya está descargada en tu biblioteca"
+            DownloadState.QUEUED, DownloadState.RUNNING -> "Ya se está descargando"
+            else -> return false
+        }
+        _message.value = message
+        return true
     }
 
     fun preview(track: CatalogTrack) {

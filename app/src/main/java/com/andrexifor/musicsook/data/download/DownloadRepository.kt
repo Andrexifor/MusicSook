@@ -42,6 +42,7 @@ data class DownloadStatus(val trackId: String, val state: DownloadState, val pro
 sealed interface EnqueueResult {
     data object Started : EnqueueResult
     data object AlreadyDownloaded : EnqueueResult
+    data object InProgress : EnqueueResult
     data class NotEnoughSpace(val limitGb: Int) : EnqueueResult
 }
 
@@ -89,7 +90,11 @@ class DownloadRepository @Inject constructor(
         val spotifyOriginId = "SPOTIFY:${track.id}"
         val existingId = trackDao.findId(Origin.LOCAL, spotifyOriginId)
         val existingFile = existingId?.let { localFileDao.get(it) }
-        if (existingFile?.downloadState == DownloadState.COMPLETED) return@withContext EnqueueResult.AlreadyDownloaded
+        when (existingFile?.downloadState) {
+            DownloadState.COMPLETED -> return@withContext EnqueueResult.AlreadyDownloaded
+            DownloadState.QUEUED, DownloadState.RUNNING -> return@withContext EnqueueResult.InProgress
+            else -> Unit
+        }
 
         val limit = prefs.storageLimitGb * 1_000_000_000L
         val estimated = track.durationMs?.let { it * 128 / 8 } ?: 4_000_000L
@@ -147,7 +152,11 @@ class DownloadRepository @Inject constructor(
         val prefs = preferences.preferences.first()
         val existingId = trackDao.findId(Origin.YOUTUBE, video.id)
         val existingFile = existingId?.let { localFileDao.get(it) }
-        if (existingFile?.downloadState == DownloadState.COMPLETED) return@withContext EnqueueResult.AlreadyDownloaded
+        when (existingFile?.downloadState) {
+            DownloadState.COMPLETED -> return@withContext EnqueueResult.AlreadyDownloaded
+            DownloadState.QUEUED, DownloadState.RUNNING -> return@withContext EnqueueResult.InProgress
+            else -> Unit
+        }
 
         val limit = prefs.storageLimitGb * 1_000_000_000L
         val estimated = video.durationMs?.let { it * 128 / 8 } ?: 4_000_000L
@@ -213,7 +222,11 @@ class DownloadRepository @Inject constructor(
         val prefs = preferences.preferences.first()
         val existingId = trackDao.findId(track.source.origin, track.sourceId)
         val existingFile = existingId?.let { localFileDao.get(it) }
-        if (existingFile?.downloadState == DownloadState.COMPLETED) return@withContext EnqueueResult.AlreadyDownloaded
+        when (existingFile?.downloadState) {
+            DownloadState.COMPLETED -> return@withContext EnqueueResult.AlreadyDownloaded
+            DownloadState.QUEUED, DownloadState.RUNNING -> return@withContext EnqueueResult.InProgress
+            else -> Unit
+        }
 
         val limit = prefs.storageLimitGb * 1_000_000_000L
         if (localFileDao.downloadedBytes() + estimateBytes(track) > limit) {

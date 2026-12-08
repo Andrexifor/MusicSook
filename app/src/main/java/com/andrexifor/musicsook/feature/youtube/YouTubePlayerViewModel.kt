@@ -36,8 +36,8 @@ class YouTubePlayerViewModel @Inject constructor(
     fun toggleSaved(item: YouTubeItem) {
         viewModelScope.launch {
             if (item.videoId in saved.value) {
-                repository.remove(item.videoId)
-                _message.value = "Quitada de tu biblioteca"
+                _message.value = if (repository.remove(item.videoId)) "Quitada de tu biblioteca"
+                else "Está descargada: si quieres quitarla, bórrala desde la Biblioteca"
             } else {
                 repository.save(item)
                 _message.value = "Guardada en tu biblioteca (solo con internet)"

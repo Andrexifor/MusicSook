@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">MusicSook</string>
+
+    <string name="tab_library">Biblioteca</string>
+    <string name="tab_playlists">Playlists</string>
+    <string name="tab_download">Descargar</string>
+    <string name="tab_spotify">Spotify</string>
+
+    <string name="library_empty">Tu biblioteca está vacía.\nImporta tus canciones para escucharlas sin internet.</string>
+    <string name="playlists_empty">Aún no tienes playlists.</string>
+    <string name="download_placeholder">Busca y descarga música legal (Jamendo, Internet Archive).\nDisponible en la Fase 2.</string>
+    <string name="spotify_placeholder">Vincula tu cuenta de Spotify para importar tus playlists.\nDisponible en la Fase 3.</string>
+</resources>

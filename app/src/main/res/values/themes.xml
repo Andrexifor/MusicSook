@@ -1,0 +1,4 @@
+<resources>
+    <!-- El tema real se define en Compose (MusicSookTheme). Este solo evita el flash inicial. -->
+    <style name="Theme.MusicSook" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

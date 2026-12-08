@@ -14,11 +14,15 @@ import androidx.work.workDataOf
 import com.andrexifor.musicsook.core.database.MusicSookDatabase
 import com.andrexifor.musicsook.core.database.entity.LocalFileEntity
 import com.andrexifor.musicsook.core.database.entity.TrackEntity
+import com.andrexifor.musicsook.core.database.entity.TrackMatchEntity
 import com.andrexifor.musicsook.core.datastore.UserPreferencesRepository
 import com.andrexifor.musicsook.core.di.IoDispatcher
 import com.andrexifor.musicsook.core.model.DownloadState
+import com.andrexifor.musicsook.core.model.MatchStatus
 import com.andrexifor.musicsook.core.model.Origin
 import com.andrexifor.musicsook.data.catalog.CatalogTrack
+import com.andrexifor.musicsook.data.spotify.SpotifyTrack
+import com.andrexifor.musicsook.data.youtube.YouTubeVideo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -55,9 +59,9 @@ class DownloadRepository @Inject constructor(
 
     val downloadedBytes: Flow<Long> = localFileDao.observeDownloadedBytes()
 
-    /** Estado por clave de catálogo ("JAMENDO:123", "ARCHIVE:item/file.mp3"). */
+    /** Estado por clave de catálogo ("JAMENDO:123", "ARCHIVE:item/file.mp3", "videoId", "spotifyId"). */
     fun observeStatuses(): Flow<Map<String, DownloadStatus>> = combine(
-        trackDao.observeByOrigins(listOf(Origin.JAMENDO, Origin.ARCHIVE)),
+        trackDao.observeAll(),
         workManager.getWorkInfosByTagFlow(TAG),
     ) { tracks, infos ->
         val progressById = infos
@@ -65,9 +69,135 @@ class DownloadRepository @Inject constructor(
             .associate { info -> info.tags.first { it.startsWith(TRACK_TAG) }.removePrefix(TRACK_TAG) to info.progress.getFloat(KEY_PROGRESS, 0f) }
         tracks.mapNotNull { t ->
             val file = t.localFile ?: return@mapNotNull null
-            "${t.track.origin.name}:${t.track.originId}" to
-                DownloadStatus(t.track.id, file.downloadState, progressById[t.track.id])
+            val originId = t.track.originId
+            val key = when {
+                t.track.origin == Origin.YOUTUBE -> originId ?: t.track.id
+                originId != null && originId.startsWith("SPOTIFY:") -> originId.removePrefix("SPOTIFY:")
+                else -> "${t.track.origin.name}:${originId}"
+            }
+            key to DownloadStatus(t.track.id, file.downloadState, progressById[t.track.id])
         }.toMap()
+    }
+
+    suspend fun enqueueSpotify(track: SpotifyTrack, audioUrl: String): EnqueueResult = withContext(io) {
+        val prefs = preferences.preferences.first()
+        val spotifyOriginId = "SPOTIFY:${track.id}"
+        val existingId = trackDao.findId(Origin.LOCAL, spotifyOriginId)
+        val existingFile = existingId?.let { localFileDao.get(it) }
+        if (existingFile?.downloadState == DownloadState.COMPLETED) return@withContext EnqueueResult.AlreadyDownloaded
+
+        val limit = prefs.storageLimitGb * 1_000_000_000L
+        val estimated = track.durationMs?.let { it * 128 / 8 } ?: 4_000_000L
+        if (localFileDao.downloadedBytes() + estimated > limit) {
+            return@withContext EnqueueResult.NotEnoughSpace(prefs.storageLimitGb)
+        }
+
+        val trackId = existingId ?: UUID.randomUUID().toString()
+        val file = File(musicDir, "$trackId.mp3")
+        db.withTransaction {
+            if (existingId == null) {
+                trackDao.insert(
+                    TrackEntity(
+                        id = trackId,
+                        title = track.title,
+                        artists = listOf(track.artist),
+                        album = track.album,
+                        durationMs = track.durationMs,
+                        artworkUrl = track.artworkUrl,
+                        origin = Origin.LOCAL,
+                        originId = spotifyOriginId,
+                    ),
+                )
+            }
+            localFileDao.upsert(
+                LocalFileEntity(trackId = trackId, path = Uri.fromFile(file).toString(), sizeBytes = 0, downloadState = DownloadState.QUEUED),
+            )
+        }
+
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    DownloadWorker.KEY_TRACK_ID to trackId,
+                    DownloadWorker.KEY_URL to audioUrl,
+                    DownloadWorker.KEY_ARTWORK to track.artworkUrl,
+                ),
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(if (prefs.downloadOnlyOnWifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    .setRequiresStorageNotLow(true)
+                    .build(),
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .addTag(TAG)
+            .addTag(TRACK_TAG + trackId)
+            .build()
+        workManager.enqueueUniqueWork(workName(trackId), ExistingWorkPolicy.REPLACE, request)
+        EnqueueResult.Started
+    }
+
+    suspend fun enqueueYouTube(video: YouTubeVideo, audioUrl: String): EnqueueResult = withContext(io) {
+        val prefs = preferences.preferences.first()
+        val existingId = trackDao.findId(Origin.YOUTUBE, video.id)
+        val existingFile = existingId?.let { localFileDao.get(it) }
+        if (existingFile?.downloadState == DownloadState.COMPLETED) return@withContext EnqueueResult.AlreadyDownloaded
+
+        val limit = prefs.storageLimitGb * 1_000_000_000L
+        val estimated = video.durationMs?.let { it * 128 / 8 } ?: 4_000_000L
+        if (localFileDao.downloadedBytes() + estimated > limit) {
+            return@withContext EnqueueResult.NotEnoughSpace(prefs.storageLimitGb)
+        }
+
+        val trackId = existingId ?: UUID.randomUUID().toString()
+        val file = File(musicDir, "$trackId.mp3")
+        db.withTransaction {
+            if (existingId == null) {
+                trackDao.insert(
+                    TrackEntity(
+                        id = trackId,
+                        title = video.title,
+                        artists = listOfNotNull(video.artist.ifBlank { null }),
+                        durationMs = video.durationMs,
+                        artworkUrl = video.thumbnailUrl,
+                        origin = Origin.YOUTUBE,
+                        originId = video.id,
+                    ),
+                )
+                trackDao.upsertMatch(
+                    TrackMatchEntity(
+                        trackId = trackId,
+                        youtubeVideoId = video.id,
+                        score = 1.0,
+                        status = MatchStatus.USER_CONFIRMED,
+                        matchedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            localFileDao.upsert(
+                LocalFileEntity(trackId = trackId, path = Uri.fromFile(file).toString(), sizeBytes = 0, downloadState = DownloadState.QUEUED),
+            )
+        }
+
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    DownloadWorker.KEY_TRACK_ID to trackId,
+                    DownloadWorker.KEY_URL to audioUrl,
+                    DownloadWorker.KEY_ARTWORK to video.thumbnailUrl,
+                ),
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(if (prefs.downloadOnlyOnWifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    .setRequiresStorageNotLow(true)
+                    .build(),
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .addTag(TAG)
+            .addTag(TRACK_TAG + trackId)
+            .build()
+        workManager.enqueueUniqueWork(workName(trackId), ExistingWorkPolicy.REPLACE, request)
+        EnqueueResult.Started
     }
 
     suspend fun enqueue(track: CatalogTrack): EnqueueResult = withContext(io) {

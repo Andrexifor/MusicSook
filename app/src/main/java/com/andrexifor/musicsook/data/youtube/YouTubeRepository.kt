@@ -18,9 +18,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import com.andrexifor.musicsook.data.youtube.YouTubeParsers.s
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -43,37 +49,142 @@ class YouTubeRepository @Inject constructor(
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
     private val apiKey: String = BuildConfig.YOUTUBE_API_KEY
-    val isConfigured: Boolean get() = apiKey.isNotBlank()
+    val isConfigured: Boolean get() = true
 
     /** Huella del certificado: permite restringir la API key a esta app en Google Cloud. */
     private val certSha1: String? by lazy { signingSha1(context) }
 
     suspend fun search(query: String, maxResults: Int = 20): List<YouTubeVideo> = withContext(io) {
-        val url = "https://www.googleapis.com/youtube/v3/search".toHttpUrl().newBuilder()
-            .addQueryParameter("part", "snippet")
-            .addQueryParameter("type", "video")
-            .addQueryParameter("videoCategoryId", "10") // Música
-            .addQueryParameter("videoEmbeddable", "true")
-            .addQueryParameter("videoSyndicated", "true")
-            .addQueryParameter("maxResults", maxResults.toString())
-            .addQueryParameter("q", query)
-            .addQueryParameter("key", apiKey)
-            .build().toString()
-        val videos = YouTubeParsers.search(get(url))
-        if (videos.isEmpty()) return@withContext emptyList()
-        // 1 unidad de cuota: duración y si de verdad se puede insertar.
-        val details = runCatching {
-            YouTubeParsers.durations(
-                get(
-                    "https://www.googleapis.com/youtube/v3/videos".toHttpUrl().newBuilder()
-                        .addQueryParameter("part", "contentDetails,status")
-                        .addQueryParameter("id", videos.joinToString(",") { it.id })
-                        .addQueryParameter("key", apiKey)
-                        .build().toString(),
-                ),
-            )
+        if (apiKey.isNotBlank()) {
+            val apiResults = runCatching {
+                val url = "https://www.googleapis.com/youtube/v3/search".toHttpUrl().newBuilder()
+                    .addQueryParameter("part", "snippet")
+                    .addQueryParameter("type", "video")
+                    .addQueryParameter("videoCategoryId", "10") // Música
+                    .addQueryParameter("videoEmbeddable", "true")
+                    .addQueryParameter("videoSyndicated", "true")
+                    .addQueryParameter("maxResults", maxResults.toString())
+                    .addQueryParameter("q", query)
+                    .addQueryParameter("key", apiKey)
+                    .build().toString()
+                val videos = YouTubeParsers.search(get(url))
+                if (videos.isNotEmpty()) {
+                    val details = runCatching {
+                        YouTubeParsers.durations(
+                            get(
+                                "https://www.googleapis.com/youtube/v3/videos".toHttpUrl().newBuilder()
+                                    .addQueryParameter("part", "contentDetails,status")
+                                    .addQueryParameter("id", videos.joinToString(",") { it.id })
+                                    .addQueryParameter("key", apiKey)
+                                    .build().toString(),
+                            ),
+                        )
+                    }.getOrNull()
+                    if (details == null) videos else videos.filter { it.id in details }.map { it.copy(durationMs = details[it.id]) }
+                } else emptyList()
+            }.getOrNull()
+            if (!apiResults.isNullOrEmpty()) return@withContext apiResults
+        }
+
+        val innertubeResults = runCatching { searchInnertube(query) }.getOrNull()
+        if (!innertubeResults.isNullOrEmpty()) return@withContext innertubeResults.take(maxResults)
+
+        emptyList()
+    }
+
+    suspend fun getByVideoId(videoId: String): YouTubeVideo? = withContext(io) {
+        if (apiKey.isNotBlank()) {
+            val apiVideo = runCatching {
+                val url = "https://www.googleapis.com/youtube/v3/videos".toHttpUrl().newBuilder()
+                    .addQueryParameter("part", "snippet,contentDetails")
+                    .addQueryParameter("id", videoId)
+                    .addQueryParameter("key", apiKey)
+                    .build().toString()
+                val parsed = get(url) as? JsonObject
+                val items = (parsed?.get("items") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                val item = items.firstOrNull()
+                if (item != null) {
+                    val sn = item["snippet"] as? JsonObject
+                    val title = sn?.s("title").orEmpty()
+                    val channel = sn?.s("channelTitle").orEmpty()
+                    val thumbs = sn?.get("thumbnails") as? JsonObject
+                    val thumbUrl = YouTubeParsers.bestThumbnail(thumbs)
+                    val durationIso = (item["contentDetails"] as? JsonObject)?.s("duration")
+                    val durationMs = durationIso?.let(YouTubeParsers::isoDurationMs)
+                    YouTubeVideo(
+                        id = videoId,
+                        rawTitle = YouTubeParsers.decodeEntities(title),
+                        channel = YouTubeParsers.decodeEntities(channel),
+                        thumbnailUrl = thumbUrl,
+                        durationMs = durationMs,
+                    )
+                } else null
+            }.getOrNull()
+            if (apiVideo != null) return@withContext apiVideo
+        }
+
+        runCatching {
+            val reqBody = """{
+                "context": {
+                    "client": {
+                        "clientName": "ANDROID",
+                        "clientVersion": "19.02.39"
+                    }
+                },
+                "videoId": "$videoId"
+            }"""
+            val request = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player")
+                .header("Content-Type", "application/json")
+                .post(reqBody.toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(request).execute().use { r ->
+                if (r.isSuccessful) {
+                    val parsed = json.parseToJsonElement(r.body.string()) as? JsonObject
+                    val videoDetails = parsed?.get("videoDetails") as? JsonObject
+                    if (videoDetails != null) {
+                        val title = videoDetails.s("title").orEmpty()
+                        val author = videoDetails.s("author").orEmpty()
+                        val durationSeconds = videoDetails.s("lengthSeconds")?.toLongOrNull()
+                        val thumbs = (videoDetails["thumbnail"] as? JsonObject)?.get("thumbnails") as? JsonArray
+                        val thumbList = thumbs?.mapNotNull { it as? JsonObject }.orEmpty()
+                        val thumbUrl = thumbList.lastOrNull()?.s("url")
+                        YouTubeVideo(
+                            id = videoId,
+                            rawTitle = YouTubeParsers.decodeEntities(title),
+                            channel = YouTubeParsers.decodeEntities(author),
+                            thumbnailUrl = thumbUrl,
+                            durationMs = durationSeconds?.let { it * 1000 },
+                        )
+                    } else null
+                } else null
+            }
         }.getOrNull()
-        if (details == null) videos else videos.filter { it.id in details }.map { it.copy(durationMs = details[it.id]) }
+    }
+
+    private fun searchInnertube(query: String): List<YouTubeVideo> {
+        val reqBody = """{
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": "2.20240101.00.00",
+                    "hl": "es",
+                    "gl": "ES"
+                }
+            },
+            "query": "$query"
+        }"""
+        val request = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/search")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .post(reqBody.toRequestBody("application/json".toMediaType()))
+            .build()
+        return http.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) return emptyList()
+            val parsed = json.parseToJsonElement(r.body.string())
+            YouTubeParsers.parseInnertubeSearch(parsed)
+        }
     }
 
     /** videoId de los videos ya guardados (para marcar los resultados). */
@@ -103,6 +214,95 @@ class YouTubeRepository @Inject constructor(
 
     suspend fun remove(videoId: String) {
         trackDao.findId(Origin.YOUTUBE, videoId)?.let { trackDao.delete(it) }
+    }
+
+    suspend fun fetchAudioStreamUrl(videoId: String): String = withContext(io) {
+        val clients = listOf(
+            Pair("ANDROID_MUSIC", "6.42.52"),
+            Pair("ANDROID", "19.02.39"),
+            Pair("WEB", "2.20240101.00.00"),
+        )
+        for ((clientName, clientVersion) in clients) {
+            val streamUrl = runCatching {
+                fetchInnertubePlayerAudio(videoId, clientName, clientVersion)
+            }.getOrNull()
+            if (!streamUrl.isNullOrBlank()) return@withContext streamUrl
+        }
+
+        val pipedEndpoints = listOf(
+            "https://pipedapi.kavin.rocks/streams/$videoId",
+            "https://api.piped.video/streams/$videoId",
+            "https://pipedapi.mha.fi/streams/$videoId",
+        )
+        for (endpoint in pipedEndpoints) {
+            runCatching {
+                val res = getRaw(endpoint)
+                val jsonElem = runCatching { json.parseToJsonElement(res) }.getOrNull()
+                jsonElem?.let { YouTubeParsers.parsePipedAudioUrl(it) }?.takeIf { it.isNotBlank() }
+            }.getOrNull()?.let { return@withContext it }
+        }
+
+        runCatching {
+            val reqBody = """{"url":"https://www.youtube.com/watch?v=$videoId","downloadMode":"audio"}"""
+            val request = Request.Builder()
+                .url("https://api.cobalt.tools/")
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .post(reqBody.toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(request).execute().use { r ->
+                if (r.isSuccessful) {
+                    val res = r.body.string()
+                    val jsonElem = runCatching { json.parseToJsonElement(res) }.getOrNull()
+                    jsonElem?.let { YouTubeParsers.parseCobaltAudioUrl(it) }?.takeIf { it.isNotBlank() }
+                } else null
+            }
+        }.getOrNull()?.let { return@withContext it }
+
+        val invidiousEndpoints = listOf(
+            "https://invidious.nerdvpn.de/api/v1/videos/$videoId",
+            "https://inv.tux.pizza/api/v1/videos/$videoId",
+        )
+        for (endpoint in invidiousEndpoints) {
+            runCatching {
+                val res = getRaw(endpoint)
+                val jsonElem = runCatching { json.parseToJsonElement(res) }.getOrNull()
+                jsonElem?.let { YouTubeParsers.parseInvidiousAudioUrl(it) }?.takeIf { it.isNotBlank() }
+            }.getOrNull()?.let { return@withContext it }
+        }
+
+        throw IOException("No se pudo obtener el audio de YouTube. Inténtalo de nuevo más tarde.")
+    }
+
+    private fun fetchInnertubePlayerAudio(videoId: String, clientName: String, clientVersion: String): String? {
+        val reqBody = """{
+            "context": {
+                "client": {
+                    "clientName": "$clientName",
+                    "clientVersion": "$clientVersion",
+                    "androidSdkVersion": 34,
+                    "hl": "es",
+                    "gl": "ES"
+                }
+            },
+            "videoId": "$videoId"
+        }"""
+        val request = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/player")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .post(reqBody.toRequestBody("application/json".toMediaType()))
+            .build()
+        return http.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) return null
+            val jsonElem = json.parseToJsonElement(r.body.string())
+            YouTubeParsers.parseInnertubePlayerAudioUrl(jsonElem)
+        }
+    }
+
+    private fun getRaw(url: String): String = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+        r.body.string()
     }
 
     private fun get(url: String) = http.newCall(

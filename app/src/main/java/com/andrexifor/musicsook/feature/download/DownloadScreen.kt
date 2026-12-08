@@ -2,27 +2,6 @@ package com.andrexifor.musicsook.feature.download
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
-import com.andrexifor.musicsook.core.designsystem.component.AddToPlaylistDialog
-import com.andrexifor.musicsook.data.youtube.YouTubeVideo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,20 +13,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,26 +45,38 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.andrexifor.musicsook.core.designsystem.component.AddToPlaylistDialog
 import com.andrexifor.musicsook.core.designsystem.component.Artwork
 import com.andrexifor.musicsook.core.designsystem.component.EmptyState
 import com.andrexifor.musicsook.core.model.DownloadState
 import com.andrexifor.musicsook.data.catalog.CatalogTrack
 import com.andrexifor.musicsook.data.download.DownloadStatus
+import com.andrexifor.musicsook.data.spotify.SpotifyTrack
+import com.andrexifor.musicsook.data.youtube.YouTubeVideo
 import com.andrexifor.musicsook.feature.player.formatTime
 
 @Composable
@@ -83,6 +85,7 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
     val mode by viewModel.mode.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val yt by viewModel.yt.collectAsStateWithLifecycle()
+    val spotifyState by viewModel.spotifyState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val focus = LocalFocusManager.current
@@ -101,20 +104,20 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                     selected = mode == SearchMode.FREE,
                     onClick = { viewModel.setMode(SearchMode.FREE) },
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    icon = { Icon(Icons.Filled.CloudDownload, null, Modifier.size(18.dp)) },
-                ) { Text("Música libre") }
-                SegmentedButton(
-                    selected = mode == SearchMode.YOUTUBE,
-                    onClick = { viewModel.setMode(SearchMode.YOUTUBE) },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
                     icon = { Icon(Icons.Filled.SmartDisplay, null, Modifier.size(18.dp)) },
                 ) { Text("YouTube") }
+                SegmentedButton(
+                    selected = mode == SearchMode.SPOTIFY,
+                    onClick = { viewModel.setMode(SearchMode.SPOTIFY) },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    icon = { Icon(Icons.Filled.MusicNote, null, Modifier.size(18.dp)) },
+                ) { Text("Spotify") }
             }
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                placeholder = { Text(if (mode == SearchMode.FREE) "Buscar música libre" else "Buscar en YouTube") },
+                placeholder = { Text(if (mode == SearchMode.FREE) "Buscar o pegar enlace de YouTube" else "Buscar o pegar enlace de Spotify") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Clear, "Borrar") }
@@ -130,9 +133,9 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
             ) {
                 Text(
                     if (mode == SearchMode.FREE) {
-                        "Filtro activo: solo licencias libres (" + viewModel.sources.joinToString { it.label } + ") · se descarga"
+                        "YouTube · pega un enlace o busca canciones para descargarlas"
                     } else {
-                        "Solo con internet · no se descarga (reglas de YouTube)"
+                        "Spotify · pega un enlace o busca canciones para descargarlas"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -143,8 +146,8 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
                 }
             }
             when (mode) {
-                SearchMode.FREE -> FreeResults(viewModel, state, query)
-                SearchMode.YOUTUBE -> YouTubeResults(viewModel, yt, query)
+                SearchMode.FREE -> FreeResults(viewModel, state, yt, query)
+                SearchMode.SPOTIFY -> SpotifyResults(viewModel, spotifyState, query)
             }
         }
     }
@@ -152,19 +155,17 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
     if (showFilterInfo) {
         AlertDialog(
             onDismissRequest = { showFilterInfo = false },
-            title = { Text(if (mode == SearchMode.FREE) "Filtro de música libre" else "Música de YouTube") },
+            title = { Text(if (mode == SearchMode.FREE) "Descargas de YouTube" else "Descargas de Spotify") },
             text = {
                 Text(
                     if (mode == SearchMode.FREE) {
-                        "Este filtro siempre está activo y no se puede quitar: es lo que hace que descargar sea legal.\n\n" +
-                            "• Internet Archive: solo audios con licencia Creative Commons o de dominio público.\n" +
-                            "• Jamendo: solo canciones cuyos artistas permiten la descarga.\n\n" +
-                            "Cada resultado muestra su licencia (por ejemplo \"CC BY\"). Lo que descargas queda en el teléfono y suena sin internet."
+                        "En esta sección puedes buscar canciones o pegar directamente un enlace de YouTube (https://youtu.be/... o https://youtube.com/watch?v=...).\n\n" +
+                            "• Presiona el botón de descarga para guardar la canción en tu teléfono.\n" +
+                            "• Al descargarla, la canción queda disponible en tu Biblioteca para escucharla sin internet."
                     } else {
-                        "Aquí buscas cualquier canción de YouTube y la escuchas dentro de la app, con su reproductor oficial.\n\n" +
-                            "• Necesita internet y no se descarga: YouTube no lo permite.\n" +
-                            "• Con el marcador la guardas en tu Biblioteca o en una playlist, y aparece con el ícono de \"solo con internet\".\n" +
-                            "• YouTube permite unas 100 búsquedas al día con la clave gratuita."
+                        "En esta sección puedes buscar canciones o pegar directamente un enlace de Spotify (https://open.spotify.com/track/...).\n\n" +
+                            "• La app obtiene la información oficial (portada, título, artista y álbum).\n" +
+                            "• Al presionar Descargar, la canción se guarda directamente en tu Biblioteca para escucharla offline."
                     },
                 )
             },
@@ -174,86 +175,62 @@ fun DownloadScreen(viewModel: DownloadViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun FreeResults(viewModel: DownloadViewModel, state: DownloadUiState, query: String) {
+private fun FreeResults(
+    viewModel: DownloadViewModel,
+    state: DownloadUiState,
+    yt: YouTubeUiState,
+    query: String,
+) {
     val statuses by viewModel.statuses.collectAsStateWithLifecycle()
     val player by viewModel.player.collectAsStateWithLifecycle()
-    if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-    Box(Modifier.fillMaxSize()) {
-        when {
-            !state.searched && !state.searching -> EmptyState(
-                icon = Icons.Filled.CloudDownload,
-                title = "Descarga música libre",
-                message = "Busca artistas o canciones con licencia Creative Commons. " +
-                    "Lo que descargues se guarda en la app y suena sin internet.",
-            )
-            state.searched && state.results.isEmpty() && state.failedSources.isNotEmpty() -> EmptyState(
-                icon = Icons.Filled.WifiOff,
-                title = "No se pudo buscar",
-                message = "Revisa tu conexión a internet e inténtalo de nuevo.",
-                actionLabel = "Reintentar",
-                onAction = viewModel::search,
-            )
-            state.searched && state.results.isEmpty() -> EmptyState(
-                icon = Icons.Filled.SearchOff,
-                message = "No encontramos música libre para \"$query\". Prueba con otro artista o género (rock, jazz, lo-fi…), o búscala en YouTube.",
-                actionLabel = "Buscar en YouTube",
-                onAction = { viewModel.setMode(SearchMode.YOUTUBE) },
-            )
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(state.results, key = { it.key }) { track ->
-                    CatalogRow(
-                        track = track,
-                        status = statuses[track.key],
-                        isPreviewing = player.currentTrackId == DownloadViewModel.previewId(track) && player.isPlaying,
-                        onPreview = { viewModel.preview(track) },
-                        onDownload = { viewModel.download(track) },
-                        onCancel = viewModel::cancel,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun YouTubeResults(viewModel: DownloadViewModel, yt: YouTubeUiState, query: String) {
     val saved by viewModel.savedVideos.collectAsStateWithLifecycle()
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+    val extractingYouTubeIds by viewModel.extractingYouTubeIds.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf<YouTubeVideo?>(null) }
-    if (yt.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+    if (state.searching || yt.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+
     Box(Modifier.fillMaxSize()) {
         when {
-            !viewModel.youtubeConfigured -> EmptyState(
-                icon = Icons.Filled.SmartDisplay,
-                title = "Falta la clave de YouTube",
-                message = "Para buscar en YouTube la app necesita una API key gratuita de Google Cloud " +
-                    "(YouTube Data API v3). Cuando la tengas, se agrega en local.properties como youtube.apiKey.",
+            !state.searched && yt.searchedQuery == null && !state.searching && !yt.searching -> EmptyState(
+                icon = Icons.Filled.CloudDownload,
+                title = "Música libre y YouTube",
+                message = "Busca artistas o canciones en el catálogo libre y YouTube. " +
+                    "Lo que descargues se guarda en la app y suena sin internet.",
             )
-            yt.error != null && yt.results.isEmpty() -> EmptyState(
-                icon = Icons.Filled.WifiOff,
-                title = "No se pudo buscar",
-                message = yt.error,
-                actionLabel = "Reintentar",
-                onAction = viewModel::search,
-            )
-            yt.searchedQuery == null && !yt.searching -> EmptyState(
-                icon = Icons.Filled.SmartDisplay,
-                title = "Escucha cualquier canción",
-                message = "Busca en YouTube y escúchala aquí mismo con internet. Guárdala en tu Biblioteca o en una playlist.",
-            )
-            yt.results.isEmpty() && !yt.searching -> EmptyState(
+            state.searched && state.results.isEmpty() && yt.results.isEmpty() && !state.searching && !yt.searching -> EmptyState(
                 icon = Icons.Filled.SearchOff,
-                message = "YouTube no devolvió canciones para \"$query\".",
+                message = "No encontramos resultados para \"$query\". Prueba buscando en Spotify.",
+                actionLabel = "Buscar en Spotify",
+                onAction = { viewModel.setMode(SearchMode.SPOTIFY) },
             )
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                itemsIndexed(yt.results, key = { _, v -> v.id }) { i, video ->
-                    YouTubeRow(
-                        video = video,
-                        isSaved = video.id in saved,
-                        onPlay = { viewModel.playYouTube(i) },
-                        onToggleSaved = { viewModel.toggleSaved(video) },
-                        onAddToPlaylist = { adding = video },
-                    )
+                if (state.results.isNotEmpty()) {
+                    items(state.results, key = { it.key }) { track ->
+                        CatalogRow(
+                            track = track,
+                            status = statuses[track.key],
+                            isPreviewing = player.currentTrackId == DownloadViewModel.previewId(track) && player.isPlaying,
+                            onPreview = { viewModel.preview(track) },
+                            onDownload = { viewModel.download(track) },
+                            onCancel = viewModel::cancel,
+                        )
+                    }
+                }
+                if (yt.results.isNotEmpty()) {
+                    itemsIndexed(yt.results, key = { _, v -> v.id }) { i, video ->
+                        YouTubeRow(
+                            video = video,
+                            isSaved = video.id in saved,
+                            status = statuses[video.id],
+                            isExtracting = video.id in extractingYouTubeIds,
+                            onPlay = { viewModel.playYouTube(i) },
+                            onToggleSaved = { viewModel.toggleSaved(video) },
+                            onAddToPlaylist = { adding = video },
+                            onDownload = { viewModel.downloadYouTube(video) },
+                            onCancelDownload = { st -> viewModel.cancelYouTube(st) },
+                        )
+                    }
                 }
             }
         }
@@ -269,12 +246,114 @@ private fun YouTubeResults(viewModel: DownloadViewModel, yt: YouTubeUiState, que
 }
 
 @Composable
+private fun SpotifyResults(
+    viewModel: DownloadViewModel,
+    spotifyState: SpotifyUiState,
+    query: String,
+) {
+    val statuses by viewModel.statuses.collectAsStateWithLifecycle()
+    val extractingIds by viewModel.extractingSpotifyIds.collectAsStateWithLifecycle()
+
+    if (spotifyState.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+    Box(Modifier.fillMaxSize()) {
+        when {
+            spotifyState.error != null && spotifyState.results.isEmpty() -> EmptyState(
+                icon = Icons.Filled.WifiOff,
+                title = "No se pudo buscar en Spotify",
+                message = spotifyState.error,
+                actionLabel = "Reintentar",
+                onAction = viewModel::search,
+            )
+            spotifyState.searchedQuery == null && !spotifyState.searching -> EmptyState(
+                icon = Icons.Filled.MusicNote,
+                title = "Catálogo de Spotify",
+                message = "Busca tus canciones favoritas en Spotify y descárgalas para escucharlas offline.",
+            )
+            spotifyState.results.isEmpty() && !spotifyState.searching -> EmptyState(
+                icon = Icons.Filled.SearchOff,
+                message = "Spotify no devolvió resultados para \"$query\".",
+            )
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(spotifyState.results, key = { _, t -> t.id }) { _, track ->
+                    SpotifyRow(
+                        track = track,
+                        status = statuses[track.id],
+                        isExtracting = track.id in extractingIds,
+                        onDownload = { viewModel.downloadSpotify(track) },
+                        onCancelDownload = { st -> viewModel.cancelSpotify(st) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyRow(
+    track: SpotifyTrack,
+    status: DownloadStatus?,
+    isExtracting: Boolean,
+    onDownload: () -> Unit,
+    onCancelDownload: (DownloadStatus) -> Unit,
+) {
+    val details = listOfNotNull(
+        track.artist,
+        track.album,
+        track.durationMs?.let(::formatTime),
+    ).joinToString(" · ")
+
+    ListItem(
+        leadingContent = { Artwork(track.artworkUrl, 48.dp) },
+        supportingContent = { Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    isExtracting -> {
+                        Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                        }
+                    }
+                    status?.state == DownloadState.COMPLETED -> {
+                        Icon(
+                            Icons.Filled.CheckCircle, "Descargada",
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    status?.state == DownloadState.QUEUED || status?.state == DownloadState.RUNNING -> {
+                        IconButton(onClick = { onCancelDownload(status) }) {
+                            val p = status.progress
+                            if (p != null && p > 0f) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                        }
+                    }
+                    status?.state == DownloadState.FAILED -> {
+                        IconButton(onClick = onDownload) {
+                            Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    else -> {
+                        IconButton(onClick = onDownload) {
+                            Icon(Icons.Filled.Download, "Descargar canción")
+                        }
+                    }
+                }
+            }
+        },
+    ) { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+@Composable
 private fun YouTubeRow(
     video: YouTubeVideo,
     isSaved: Boolean,
+    status: DownloadStatus?,
+    isExtracting: Boolean,
     onPlay: () -> Unit,
     onToggleSaved: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: (DownloadStatus) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     ListItem(
@@ -302,6 +381,36 @@ private fun YouTubeRow(
                         if (isSaved) "Quitar de la biblioteca" else "Guardar en la biblioteca",
                         tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                when {
+                    isExtracting -> {
+                        Box(Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                        }
+                    }
+                    status?.state == DownloadState.COMPLETED -> {
+                        Icon(
+                            Icons.Filled.CheckCircle, "Descargada",
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    status?.state == DownloadState.QUEUED || status?.state == DownloadState.RUNNING -> {
+                        IconButton(onClick = { onCancelDownload(status) }) {
+                            val p = status.progress
+                            if (p != null && p > 0f) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                        }
+                    }
+                    status?.state == DownloadState.FAILED -> {
+                        IconButton(onClick = onDownload) {
+                            Icon(Icons.Filled.ErrorOutline, "Error. Reintentar descarga", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    else -> {
+                        IconButton(onClick = onDownload) {
+                            Icon(Icons.Filled.Download, "Descargar canción")
+                        }
+                    }
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Opciones de ${video.title}") }

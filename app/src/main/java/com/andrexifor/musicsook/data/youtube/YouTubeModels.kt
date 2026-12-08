@@ -80,9 +80,124 @@ object YouTubeParsers {
         return reason ?: err.s("status") ?: err.s("message")
     }
 
-    private fun bestThumbnail(t: JsonObject?): String? =
+    fun parsePipedAudioUrl(e: JsonElement): String? {
+        val obj = e as? JsonObject ?: return null
+        val streams = obj.arr("audioStreams").mapNotNull { it as? JsonObject }
+        val mp4 = streams.firstOrNull {
+            it.s("mimeType")?.contains("audio/mp4", true) == true ||
+            it.s("format")?.contains("M4A", true) == true
+        }
+        return (mp4 ?: streams.firstOrNull())?.s("url")
+    }
+
+    fun parseCobaltAudioUrl(e: JsonElement): String? {
+        val obj = e as? JsonObject ?: return null
+        val status = obj.s("status")
+        if (status == "error") return null
+        return obj.s("url")
+    }
+
+    fun parseInvidiousAudioUrl(e: JsonElement): String? {
+        val obj = e as? JsonObject ?: return null
+        val formats = obj.arr("adaptiveFormats").mapNotNull { it as? JsonObject }
+        val audioFormats = formats.filter { it.s("type")?.startsWith("audio/", ignoreCase = true) == true }
+        val mp4 = audioFormats.firstOrNull { it.s("type")?.contains("audio/mp4", true) == true }
+        return (mp4 ?: audioFormats.firstOrNull())?.s("url")
+    }
+
+    fun parseInnertubeSearch(e: JsonElement): List<YouTubeVideo> {
+        val results = mutableListOf<YouTubeVideo>()
+        val seenIds = mutableSetOf<String>()
+        fun findVideoRenderers(elem: JsonElement) {
+            when (elem) {
+                is JsonObject -> {
+                    if (elem.containsKey("videoRenderer")) {
+                        val vr = elem["videoRenderer"] as? JsonObject
+                        if (vr != null) {
+                            val videoId = vr.s("videoId")
+                            val titleObj = vr["title"] as? JsonObject
+                            val titleText = (titleObj?.arr("runs")?.firstOrNull() as? JsonObject)?.s("text")
+                                ?: titleObj?.s("simpleText")
+                            val ownerObj = (vr["ownerText"] ?: vr["longBylineText"]) as? JsonObject
+                            val channelText = (ownerObj?.arr("runs")?.firstOrNull() as? JsonObject)?.s("text")
+                                ?: ownerObj?.s("simpleText") ?: ""
+                            val thumbsObj = (vr["thumbnail"] as? JsonObject)?.arr("thumbnails")
+                            val thumbUrl = (thumbsObj?.lastOrNull() as? JsonObject)?.s("url")
+                            val lengthText = (vr["lengthText"] as? JsonObject)?.s("simpleText")
+                            val durationMs = parseDurationTextMs(lengthText)
+                            if (!videoId.isNullOrBlank() && !titleText.isNullOrBlank() && seenIds.add(videoId)) {
+                                results.add(
+                                    YouTubeVideo(
+                                        id = videoId,
+                                        rawTitle = decodeEntities(titleText),
+                                        channel = decodeEntities(channelText),
+                                        thumbnailUrl = thumbUrl,
+                                        durationMs = durationMs,
+                                    ),
+                                )
+                            }
+                        }
+                    } else {
+                        for ((_, value) in elem) {
+                            findVideoRenderers(value)
+                        }
+                    }
+                }
+                is JsonArray -> {
+                    for (item in elem) {
+                        findVideoRenderers(item)
+                    }
+                }
+                else -> {}
+            }
+        }
+        findVideoRenderers(e)
+        return results
+    }
+
+    fun parseDurationTextMs(text: String?): Long? {
+        if (text.isNullOrBlank()) return null
+        val parts = text.split(":").mapNotNull { it.trim().toLongOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60 + parts[1]) * 1000
+            3 -> ((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 1000
+            else -> null
+        }
+    }
+
+    fun parseInnertubePlayerAudioUrl(e: JsonElement): String? {
+        val obj = e as? JsonObject ?: return null
+        val streamingData = obj["streamingData"] as? JsonObject ?: return null
+        val formats = (streamingData.arr("adaptiveFormats") + streamingData.arr("formats")).mapNotNull { it as? JsonObject }
+        val audioFormats = formats.filter {
+            val mime = it.s("mimeType").orEmpty()
+            mime.startsWith("audio/", ignoreCase = true) || mime.contains("audio", ignoreCase = true)
+        }
+        val withUrl = audioFormats.filter { !it.s("url").isNullOrBlank() }
+        val mp4 = withUrl.firstOrNull { it.s("mimeType")?.contains("audio/mp4", true) == true }
+        return (mp4 ?: withUrl.firstOrNull())?.s("url")
+    }
+
+    fun extractYouTubeVideoId(input: String): String? {
+        val trimmed = input.trim()
+        val regexes = listOf(
+            Regex("""(?:https?://)?(?:www\.|music\.)?youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})"""),
+            Regex("""(?:https?://)?youtu\.be/([a-zA-Z0-9_-]{11})"""),
+            Regex("""(?:https?://)?(?:www\.)?youtube\.com/shorts/([a-zA-Z0-9_-]{11})"""),
+            Regex("""^([a-zA-Z0-9_-]{11})$"""),
+        )
+        for (r in regexes) {
+            val match = r.find(trimmed)
+            if (match != null) {
+                return match.groupValues[1]
+            }
+        }
+        return null
+    }
+
+    fun bestThumbnail(t: JsonObject?): String? =
         listOf("high", "medium", "default").firstNotNullOfOrNull { (t?.get(it) as? JsonObject)?.s("url") }
 
-    private fun JsonObject.arr(k: String): List<JsonElement> = (this[k] as? JsonArray).orEmpty()
-    private fun JsonObject.s(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull
+    fun JsonObject.arr(k: String): List<JsonElement> = (this[k] as? JsonArray)?.toList().orEmpty()
+    fun JsonObject.s(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull
 }

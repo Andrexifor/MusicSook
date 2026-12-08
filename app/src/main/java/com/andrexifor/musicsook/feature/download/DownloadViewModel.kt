@@ -3,15 +3,18 @@ package com.andrexifor.musicsook.feature.download
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.andrexifor.musicsook.core.datastore.UserPreferencesRepository
+import com.andrexifor.musicsook.core.model.Playlist
 import com.andrexifor.musicsook.data.catalog.CatalogRepository
 import com.andrexifor.musicsook.data.catalog.CatalogSource
 import com.andrexifor.musicsook.data.catalog.CatalogTrack
 import com.andrexifor.musicsook.data.download.DownloadRepository
 import com.andrexifor.musicsook.data.download.DownloadStatus
 import com.andrexifor.musicsook.data.download.EnqueueResult
-import com.andrexifor.musicsook.core.model.Playlist
 import com.andrexifor.musicsook.data.playlist.PlaylistRepository
+import com.andrexifor.musicsook.data.spotify.SpotifyRepository
+import com.andrexifor.musicsook.data.spotify.SpotifyTrack
 import com.andrexifor.musicsook.data.youtube.YouTubeItem
+import com.andrexifor.musicsook.data.youtube.YouTubeParsers
 import com.andrexifor.musicsook.data.youtube.YouTubePlayerLauncher
 import com.andrexifor.musicsook.data.youtube.YouTubeRepository
 import com.andrexifor.musicsook.data.youtube.YouTubeVideo
@@ -25,16 +28,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class SearchMode { FREE, YOUTUBE }
+enum class SearchMode { FREE, SPOTIFY }
 
 data class YouTubeUiState(
     val searching: Boolean = false,
-    /** Última búsqueda hecha (para no gastar cuota repitiéndola). */
     val searchedQuery: String? = null,
     val results: List<YouTubeVideo> = emptyList(),
+    val error: String? = null,
+)
+
+data class SpotifyUiState(
+    val searching: Boolean = false,
+    val searchedQuery: String? = null,
+    val results: List<SpotifyTrack> = emptyList(),
     val error: String? = null,
 )
 
@@ -54,6 +64,7 @@ class DownloadViewModel @Inject constructor(
     private val youtube: YouTubeRepository,
     private val youtubePlayer: YouTubePlayerLauncher,
     private val playlists: PlaylistRepository,
+    private val spotify: SpotifyRepository,
 ) : ViewModel() {
 
     val youtubeConfigured: Boolean = youtube.isConfigured
@@ -64,6 +75,9 @@ class DownloadViewModel @Inject constructor(
     private val _yt = MutableStateFlow(YouTubeUiState())
     val yt: StateFlow<YouTubeUiState> = _yt.asStateFlow()
 
+    private val _spotify = MutableStateFlow(SpotifyUiState())
+    val spotifyState: StateFlow<SpotifyUiState> = _spotify.asStateFlow()
+
     val savedVideos: StateFlow<Set<String>> = youtube.savedVideoIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -73,22 +87,20 @@ class DownloadViewModel @Inject constructor(
     fun setMode(m: SearchMode) {
         _mode.value = m
         val q = _query.value.trim()
-        // Al cambiar de modo se busca lo mismo, sin repetir búsquedas de YouTube ya hechas.
         when (m) {
             SearchMode.FREE -> if (q.length >= 2 && freeQuery != q) search()
-            SearchMode.YOUTUBE -> if (q.length >= 2 && _yt.value.searchedQuery != q) search()
+            SearchMode.SPOTIFY -> if (q.length >= 2 && _spotify.value.searchedQuery != q) search()
         }
     }
 
-    private fun searchYouTube(q: String) {
-        if (!youtube.isConfigured) return
+    private fun searchSpotify(q: String) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            _yt.value = _yt.value.copy(searching = true, error = null)
-            _yt.value = try {
-                YouTubeUiState(searchedQuery = q, results = youtube.search(q))
+            _spotify.value = _spotify.value.copy(searching = true, error = null)
+            _spotify.value = try {
+                SpotifyUiState(searchedQuery = q, results = spotify.search(q))
             } catch (e: Exception) {
-                YouTubeUiState(searchedQuery = null, results = _yt.value.results, error = e.message ?: "No se pudo buscar en YouTube")
+                SpotifyUiState(searchedQuery = null, results = _spotify.value.results, error = e.message ?: "No se pudo buscar en Spotify")
             }
         }
     }
@@ -124,6 +136,58 @@ class DownloadViewModel @Inject constructor(
         }
     }
 
+    private val _extractingYouTubeIds = MutableStateFlow<Set<String>>(emptySet())
+    val extractingYouTubeIds: StateFlow<Set<String>> = _extractingYouTubeIds.asStateFlow()
+
+    fun downloadYouTube(video: YouTubeVideo) {
+        if (_extractingYouTubeIds.value.contains(video.id)) return
+        viewModelScope.launch {
+            _extractingYouTubeIds.update { it + video.id }
+            try {
+                val audioUrl = youtube.fetchAudioStreamUrl(video.id)
+                _message.value = when (val r = downloads.enqueueYouTube(video, audioUrl)) {
+                    EnqueueResult.Started -> "Descargando \"${video.title}\""
+                    EnqueueResult.AlreadyDownloaded -> "Ya está descargada en tu biblioteca"
+                    is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB."
+                }
+            } catch (e: Exception) {
+                _message.value = e.message ?: "No se pudo obtener el audio de la canción"
+            } finally {
+                _extractingYouTubeIds.update { it - video.id }
+            }
+        }
+    }
+
+    fun cancelYouTube(status: DownloadStatus) {
+        viewModelScope.launch { downloads.delete(status.trackId) }
+    }
+
+    private val _extractingSpotifyIds = MutableStateFlow<Set<String>>(emptySet())
+    val extractingSpotifyIds: StateFlow<Set<String>> = _extractingSpotifyIds.asStateFlow()
+
+    fun downloadSpotify(track: SpotifyTrack) {
+        if (_extractingSpotifyIds.value.contains(track.id)) return
+        viewModelScope.launch {
+            _extractingSpotifyIds.update { it + track.id }
+            try {
+                val audioUrl = spotify.fetchAudioStreamUrl(track)
+                _message.value = when (val r = downloads.enqueueSpotify(track, audioUrl)) {
+                    EnqueueResult.Started -> "Descargando \"${track.title}\""
+                    EnqueueResult.AlreadyDownloaded -> "Ya está descargada en tu biblioteca"
+                    is EnqueueResult.NotEnoughSpace -> "Alcanzaste el límite de ${r.limitGb} GB."
+                }
+            } catch (e: Exception) {
+                _message.value = e.message ?: "No se pudo obtener el audio de la canción"
+            } finally {
+                _extractingSpotifyIds.update { it - track.id }
+            }
+        }
+    }
+
+    fun cancelSpotify(status: DownloadStatus) {
+        viewModelScope.launch { downloads.delete(status.trackId) }
+    }
+
     val sources: List<CatalogSource> = catalog.availableSources
 
     private val _query = MutableStateFlow("")
@@ -144,19 +208,58 @@ class DownloadViewModel @Inject constructor(
 
     fun onQueryChange(q: String) { _query.value = q }
 
-    /** Consulta de la última búsqueda de música libre. */
+    /** Consulta de la última búsqueda. */
     private var freeQuery: String? = null
 
     fun search() {
         val q = _query.value.trim()
         if (q.length < 2) return
-        if (_mode.value == SearchMode.YOUTUBE) return searchYouTube(q)
+
+        // Detectar enlace de Spotify
+        val spotifyTrackId = SpotifyRepository.extractSpotifyTrackId(q)
+        if (spotifyTrackId != null) {
+            _mode.value = SearchMode.SPOTIFY
+            searchJob?.cancel()
+            searchJob = viewModelScope.launch {
+                _spotify.value = _spotify.value.copy(searching = true, error = null)
+                val track = spotify.getByTrackId(spotifyTrackId)
+                if (track != null) {
+                    _spotify.value = SpotifyUiState(searchedQuery = q, results = listOf(track))
+                } else {
+                    _spotify.value = SpotifyUiState(searchedQuery = q, error = "No se encontró la canción de Spotify con ese enlace")
+                }
+            }
+            return
+        }
+
+        // Detectar enlace de YouTube
+        val youtubeVideoId = YouTubeParsers.extractYouTubeVideoId(q)
+        if (youtubeVideoId != null) {
+            _mode.value = SearchMode.FREE
+            searchJob?.cancel()
+            searchJob = viewModelScope.launch {
+                _yt.value = _yt.value.copy(searching = true, error = null)
+                val video = youtube.getByVideoId(youtubeVideoId)
+                if (video != null) {
+                    _yt.value = YouTubeUiState(searchedQuery = q, results = listOf(video))
+                } else {
+                    _yt.value = YouTubeUiState(searchedQuery = q, error = "No se encontró el video de YouTube con ese enlace")
+                }
+            }
+            return
+        }
+
+        // Búsqueda normal por texto
+        if (_mode.value == SearchMode.SPOTIFY) return searchSpotify(q)
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _state.value = _state.value.copy(searching = true)
+            _yt.value = _yt.value.copy(searching = true, error = null)
             val quality = preferences.preferences.first().downloadQuality
             val result = catalog.search(q, quality)
+            val ytResult = runCatching { youtube.search(q) }.getOrDefault(emptyList())
             freeQuery = q
+            _yt.value = YouTubeUiState(searchedQuery = q, results = ytResult)
             _state.value = DownloadUiState(
                 searching = false, searched = true,
                 results = result.tracks, failedSources = result.failedSources,

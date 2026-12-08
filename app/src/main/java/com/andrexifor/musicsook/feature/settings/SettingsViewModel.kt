@@ -6,6 +6,8 @@ import com.andrexifor.musicsook.core.datastore.UserPreferences
 import com.andrexifor.musicsook.core.datastore.UserPreferencesRepository
 import com.andrexifor.musicsook.core.model.AccentColor
 import com.andrexifor.musicsook.core.model.ThemeMode
+import com.andrexifor.musicsook.data.catalog.DownloadQuality
+import com.andrexifor.musicsook.data.download.DownloadRepository
 import com.andrexifor.musicsook.data.library.LibraryRepository
 import com.andrexifor.musicsook.data.library.ScanState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,7 +22,11 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val preferences: UserPreferencesRepository,
     private val library: LibraryRepository,
+    downloads: DownloadRepository,
 ) : ViewModel() {
+    val downloadedBytes: StateFlow<Long> = downloads.downloadedBytes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     val prefs: StateFlow<UserPreferences> = preferences.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
     val scanState: StateFlow<ScanState> = library.scanState
@@ -36,6 +42,9 @@ class SettingsViewModel @Inject constructor(
         library.sync()
     }
     fun rescan() = launch { library.sync() }
+    fun setDownloadQuality(q: DownloadQuality) = launch { preferences.setDownloadQuality(q) }
+    fun setDownloadOnlyOnWifi(enabled: Boolean) = launch { preferences.setDownloadOnlyOnWifi(enabled) }
+    fun setStorageLimitGb(gb: Int) = launch { preferences.setStorageLimitGb(gb) }
 
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

@@ -13,6 +13,7 @@ class FakePlaybackController : PlaybackController {
     override fun playQueue(tracks: List<Track>, startIndex: Int) { lastQueue = tracks; lastIndex = startIndex }
     var shuffledQueue: List<Track>? = null
     override fun playShuffled(tracks: List<Track>) { shuffledQueue = tracks }
+    override fun playPreview(id: String, title: String, artist: String?, artworkUrl: String?, streamUrl: String) {}
     override fun togglePlayPause() { toggles++ }
     override fun next() {}
     override fun previous() {}

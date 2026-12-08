@@ -49,12 +49,14 @@ import com.andrexifor.musicsook.core.designsystem.theme.supportsDynamicColor
 import com.andrexifor.musicsook.core.designsystem.theme.swatch
 import com.andrexifor.musicsook.core.model.AccentColor
 import com.andrexifor.musicsook.core.model.ThemeMode
+import com.andrexifor.musicsook.data.catalog.DownloadQuality
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val scan by viewModel.scanState.collectAsStateWithLifecycle()
     val count by viewModel.songCount.collectAsStateWithLifecycle()
+    val usedBytes by viewModel.downloadedBytes.collectAsStateWithLifecycle()
     val dark = prefs.isDark()
     val noTonal = ListItemDefaults.colors(containerColor = Color.Transparent)
 
@@ -150,6 +152,49 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         ) { Text("Qué se excluye") }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        SectionTitle("Descargas")
+        Text(
+            "Calidad",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            DownloadQuality.entries.forEachIndexed { i, q ->
+                SegmentedButton(
+                    selected = prefs.downloadQuality == q,
+                    onClick = { viewModel.setDownloadQuality(q) },
+                    shape = SegmentedButtonDefaults.itemShape(i, DownloadQuality.entries.size),
+                ) { Text(q.label) }
+            }
+        }
+        Text(
+            prefs.downloadQuality.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 6.dp),
+        )
+        ListItem(
+            colors = noTonal,
+            modifier = Modifier.clickable { viewModel.setDownloadOnlyOnWifi(!prefs.downloadOnlyOnWifi) },
+            supportingContent = { Text("Esperar a tener Wi-Fi para no gastar datos móviles") },
+            trailingContent = { Switch(checked = prefs.downloadOnlyOnWifi, onCheckedChange = viewModel::setDownloadOnlyOnWifi) },
+        ) { Text("Descargar solo con Wi-Fi") }
+        ListItem(
+            colors = noTonal,
+            supportingContent = { Text("Usado: ${formatBytes(usedBytes)} de ${prefs.storageLimitGb} GB") },
+        ) { Text("Límite de espacio") }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            val options = listOf(1, 2, 5, 10)
+            options.forEachIndexed { i, gb ->
+                SegmentedButton(
+                    selected = prefs.storageLimitGb == gb,
+                    onClick = { viewModel.setStorageLimitGb(gb) },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text("$gb GB") }
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
         SectionTitle("Acerca de")
         ListItem(colors = noTonal, supportingContent = { Text("Versión ${BuildConfig.VERSION_NAME}") }) { Text("MusicSook") }
     }
@@ -186,4 +231,10 @@ private fun AccentSwatch(color: Color, label: String, selected: Boolean, enabled
     ) {
         if (selected) Icon(Icons.Filled.Check, null, tint = Color.White)
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
+    bytes >= 1_000_000 -> "%.0f MB".format(bytes / 1e6)
+    else -> "0 MB"
 }

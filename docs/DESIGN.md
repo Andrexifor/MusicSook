@@ -241,9 +241,9 @@ La disponibilidad se deriva: `offline = LocalFile COMPLETED`, `online = TrackMat
 
 | Fase | Contenido | Resultado |
 |------|-----------|-----------|
-| 0 | Migrar a Compose, Hilt, Room, navegación, tema | App vacía con pestañas |
-| 1 | Importar archivos propios + reproductor offline (Media3) | **Ya funciona sin internet** |
-| 2 | Búsqueda y descarga Jamendo / Internet Archive + gestión de espacio | Descargas legales offline |
+| 0 ✅ | Migrar a Compose, Hilt, Room, navegación, tema | App vacía con pestañas |
+| 1 ✅ | Escaneo automático de canciones del dispositivo + reproductor offline (Media3) | **Ya funciona sin internet** |
+| 2 ✅ | Búsqueda y descarga Jamendo / Internet Archive + gestión de espacio | Descargas legales offline |
 | 3 | Vincular Spotify + importar playlists | Biblioteca de Spotify visible |
 | 4 | Match YouTube + reproductor embebido + cola mixta | Escuchar tus playlists de Spotify vía YouTube |
 | 5 | Pulido: revisión de matches, ajustes de calidad/espacio, pruebas | v1 |
@@ -252,6 +252,6 @@ La disponibilidad se deriva: `offline = LocalFile COMPLETED`, `online = TrackMat
 
 - [ ] Registrar la app en Spotify Developer Dashboard (client ID, redirect URI `musicsook://callback`).
 - [ ] Crear el proyecto en Google Cloud y la API key de YouTube Data API v3, restringida a Android.
-- [ ] Obtener el `client_id` de Jamendo.
+- [ ] Obtener el `client_id` de Jamendo y ponerlo en `local.properties` como `jamendo.clientId=...` (sin él, solo se usa Internet Archive).
 - [ ] Revisar la Spotify Developer Policy y los términos de YouTube API vigentes antes de publicar.
 - [ ] Decidir si el `applicationId` deja de ser `com.example.musicsook` (necesario para publicar en Play Store).

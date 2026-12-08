@@ -40,6 +40,10 @@ interface TrackDao {
     @Query("SELECT * FROM track WHERE origin = :origin")
     suspend fun getByOrigin(origin: Origin): List<TrackWithDetails>
 
+    @Transaction
+    @Query("SELECT * FROM track WHERE origin IN (:origins)")
+    fun observeByOrigins(origins: List<Origin>): Flow<List<TrackWithDetails>>
+
     @Update
     suspend fun update(track: TrackEntity)
 

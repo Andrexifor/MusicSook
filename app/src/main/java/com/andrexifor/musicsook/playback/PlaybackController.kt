@@ -31,6 +31,8 @@ interface PlaybackController {
     fun playQueue(tracks: List<Track>, startIndex: Int)
     /** Reproduce en orden aleatorio todas las canciones offline de [tracks]. */
     fun playShuffled(tracks: List<Track>)
+    /** Escucha online una canción del catálogo antes de descargarla. */
+    fun playPreview(id: String, title: String, artist: String?, artworkUrl: String?, streamUrl: String)
     fun togglePlayPause()
     fun next()
     fun previous()

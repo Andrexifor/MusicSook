@@ -70,6 +70,7 @@ import com.andrexifor.musicsook.core.designsystem.component.AddToPlaylistDialog
 import com.andrexifor.musicsook.core.designsystem.component.EmptyState
 import com.andrexifor.musicsook.core.designsystem.component.TrackAction
 import com.andrexifor.musicsook.core.designsystem.component.TrackRow
+import com.andrexifor.musicsook.core.model.Origin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -180,7 +181,10 @@ fun LibraryScreen(
                                         track = track,
                                         isCurrent = track.id == player.currentTrackId,
                                         onClick = { requestNotifications(); viewModel.play(track) },
-                                        actions = listOf(TrackAction("Agregar a playlist") { addingTrackId = track.id }),
+                                        actions = buildList {
+                                            add(TrackAction("Agregar a playlist") { addingTrackId = track.id })
+                                            if (track.origin != Origin.LOCAL) add(TrackAction("Eliminar descarga") { viewModel.deleteDownload(track) })
+                                        },
                                     )
                                 }
                             }

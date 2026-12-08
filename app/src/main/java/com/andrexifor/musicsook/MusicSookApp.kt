@@ -1,6 +1,8 @@
 package com.andrexifor.musicsook
 
 import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
 import com.andrexifor.musicsook.core.di.ApplicationScope
 import com.andrexifor.musicsook.core.media.MediaStoreScanner
 import com.andrexifor.musicsook.data.library.LibraryRepository
@@ -12,10 +14,14 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
-class MusicSookApp : Application() {
+class MusicSookApp : Application(), Configuration.Provider {
     @Inject lateinit var libraryRepository: LibraryRepository
     @Inject lateinit var scanner: MediaStoreScanner
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
+    @Inject lateinit var workerFactory: HiltWorkerFactory
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     @OptIn(FlowPreview::class)
     override fun onCreate() {

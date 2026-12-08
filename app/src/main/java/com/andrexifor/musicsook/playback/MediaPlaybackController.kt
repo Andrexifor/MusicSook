@@ -117,6 +117,28 @@ class MediaPlaybackController @Inject constructor(
         }
     }
 
+    override fun playPreview(id: String, title: String, artist: String?, artworkUrl: String?, streamUrl: String) {
+        val uri = android.net.Uri.parse(streamUrl)
+        val item = androidx.media3.common.MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(uri)
+            .setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setArtworkUri(artworkUrl?.let(android.net.Uri::parse))
+                    .setIsPlayable(true)
+                    .build(),
+            )
+            .build()
+        withController { c ->
+            c.setMediaItem(item)
+            c.prepare()
+            c.play()
+        }
+    }
+
     override fun togglePlayPause() = withController { c ->
         when {
             c.isPlaying -> c.pause()

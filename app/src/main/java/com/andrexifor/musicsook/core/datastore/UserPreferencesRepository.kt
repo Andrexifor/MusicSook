@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.andrexifor.musicsook.core.model.AccentColor
 import com.andrexifor.musicsook.core.model.ThemeMode
+import com.andrexifor.musicsook.data.catalog.DownloadQuality
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -25,6 +26,11 @@ data class UserPreferences(
     val accent: AccentColor = AccentColor.TEAL,
     /** Fondo negro puro en modo oscuro (ahorra batería en pantallas OLED). */
     val pureBlack: Boolean = false,
+    // Descargas
+    val downloadQuality: DownloadQuality = DownloadQuality.NORMAL,
+    val downloadOnlyOnWifi: Boolean = false,
+    /** Espacio máximo para descargas, en GB. */
+    val storageLimitGb: Int = 2,
 )
 
 @Singleton
@@ -40,6 +46,9 @@ class UserPreferencesRepository @Inject constructor(
             dynamicColor = p[DYNAMIC_COLOR] ?: true,
             accent = p[ACCENT].toEnum(AccentColor.TEAL),
             pureBlack = p[PURE_BLACK] ?: false,
+            downloadQuality = p[DL_QUALITY].toEnum(DownloadQuality.NORMAL),
+            downloadOnlyOnWifi = p[DL_WIFI] ?: false,
+            storageLimitGb = p[DL_LIMIT] ?: 2,
         )
     }
 
@@ -51,7 +60,14 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setAccent(accent: AccentColor) { dataStore.edit { it[ACCENT] = accent.name } }
     suspend fun setPureBlack(enabled: Boolean) { dataStore.edit { it[PURE_BLACK] = enabled } }
 
+    suspend fun setDownloadQuality(q: DownloadQuality) { dataStore.edit { it[DL_QUALITY] = q.name } }
+    suspend fun setDownloadOnlyOnWifi(enabled: Boolean) { dataStore.edit { it[DL_WIFI] = enabled } }
+    suspend fun setStorageLimitGb(gb: Int) { dataStore.edit { it[DL_LIMIT] = gb } }
+
     private companion object {
+        val DL_QUALITY = stringPreferencesKey("download_quality")
+        val DL_WIFI = booleanPreferencesKey("download_wifi_only")
+        val DL_LIMIT = intPreferencesKey("storage_limit_gb")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val SHUFFLE = booleanPreferencesKey("shuffle_enabled")
         val INCLUDE_MESSAGING = booleanPreferencesKey("include_messaging_audio")

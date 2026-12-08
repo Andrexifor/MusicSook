@@ -8,6 +8,7 @@ import com.andrexifor.musicsook.core.model.Playlist
 import com.andrexifor.musicsook.core.model.Track
 import com.andrexifor.musicsook.data.library.LibraryRepository
 import com.andrexifor.musicsook.data.library.ScanState
+import com.andrexifor.musicsook.data.download.DownloadRepository
 import com.andrexifor.musicsook.data.playlist.PlaylistRepository
 import com.andrexifor.musicsook.playback.PlaybackController
 import com.andrexifor.musicsook.playback.PlayerUiState
@@ -31,6 +32,7 @@ class LibraryViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val playback: PlaybackController,
     private val preferences: UserPreferencesRepository,
+    private val downloads: DownloadRepository,
 ) : ViewModel() {
 
     val permission: String = library.permission
@@ -112,6 +114,13 @@ class LibraryViewModel @Inject constructor(
             val id = playlists.create(name)
             playlists.addTrack(id, trackId)
             _message.value = UiMessage("Agregada a ${name.trim()}", id)
+        }
+    }
+
+    fun deleteDownload(track: Track) {
+        viewModelScope.launch {
+            downloads.delete(track.id)
+            _message.value = UiMessage("Descarga eliminada: ${track.title}")
         }
     }
 

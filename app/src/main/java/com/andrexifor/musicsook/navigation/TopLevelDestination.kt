@@ -21,7 +21,7 @@ enum class TopLevelDestination(
 ) {
     LIBRARY(LibraryRoute, LibraryRoute::class, Icons.Filled.LibraryMusic, R.string.tab_library),
     PLAYLISTS(PlaylistsRoute, PlaylistsRoute::class, Icons.AutoMirrored.Filled.QueueMusic, R.string.tab_playlists),
-    DOWNLOAD(DownloadRoute, DownloadRoute::class, Icons.Filled.Download, R.string.tab_download, visible = false),
+    DOWNLOAD(DownloadRoute, DownloadRoute::class, Icons.Filled.Download, R.string.tab_download),
     SPOTIFY(SpotifyRoute, SpotifyRoute::class, Icons.Filled.Link, R.string.tab_spotify, visible = false),
     SETTINGS(SettingsRoute, SettingsRoute::class, Icons.Filled.Settings, R.string.tab_settings),
 }
